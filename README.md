@@ -40,7 +40,7 @@ so both live here as a maintained patch on top of upstream `main`.
   **Manage Community** — the same split as emojis and stickers
 - Audit log entries for create / update / delete
 - Instance limits: `max_soundboard_sounds_per_guild` (default 9, ceiling 200),
-  `max_soundboard_sound_duration_ms` (default 5000, ceiling 30000) and
+  `max_soundboard_sound_duration_ms` (default 5000, ceiling 150000) and
   `max_soundboard_plays_per_second` (default 25, ceiling 100), adjustable per
   plan/community like the other limits
 
