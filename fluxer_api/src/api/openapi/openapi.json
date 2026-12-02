@@ -28819,7 +28819,7 @@
 					"hash": {"type": "string"},
 					"extension": {"type": "string", "enum": ["mp3", "ogg", "m4a", "wav"]},
 					"content_type": {"type": "string"},
-					"duration_ms": {"type": "integer", "minimum": 0, "maximum": 30000},
+					"duration_ms": {"type": "integer", "minimum": 0},
 					"size_bytes": {"type": "integer", "minimum": 0, "maximum": 5242880},
 					"creator_id": {"$ref": "#/components/schemas/SnowflakeStringType"},
 					"user": {
@@ -28897,7 +28897,7 @@
 			"GuildSoundboardSettingsUpdateRequest": {
 				"type": "object",
 				"properties": {
-					"max_duration_ms": {"type": "integer", "minimum": 100, "maximum": 30000},
+					"max_duration_ms": {"type": "integer", "minimum": 100},
 					"max_sounds": {"type": "integer", "minimum": 1, "maximum": 200},
 					"restart_on_repeat": {"type": "boolean"}
 				},

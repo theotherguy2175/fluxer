@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export const SOUNDBOARD_SOUND_PATH_PREFIX = 'soundboard-sounds';
-// 5 MB: room for a 30 s (the duration ceiling) MP3 at 320 kbps, or ~28 s of 16-bit mono WAV.
+// 5 MB: room for ~30 s of MP3 at 320 kbps, or ~28 s of 16-bit mono WAV.
 // Uploads travel base64 in JSON like avatars/banners (10 MB), so no proxy limits are in play.
 export const SOUNDBOARD_MAX_BYTES = 5 * 1024 * 1024;
 export const SOUNDBOARD_MIN_DURATION_MS = 100;
@@ -11,7 +11,6 @@ export const SOUNDBOARD_EMOJI_MAX_LENGTH = 32;
 export const SOUNDBOARD_MAX_VOLUME = 2;
 
 export const SOUNDBOARD_DEFAULT_MAX_DURATION_MS = 5000;
-export const SOUNDBOARD_MAX_DURATION_CEILING_MS = 150_000;
 export const SOUNDBOARD_DEFAULT_MAX_SOUNDS = 9;
 // Instance-wide ceiling on how fast one member may trigger sounds in a channel.
 // 25/s is comfortably above the fastest human clicking; it exists to stop scripts.

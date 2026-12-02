@@ -3,7 +3,6 @@
 import {
 	SOUNDBOARD_EMOJI_MAX_LENGTH,
 	SOUNDBOARD_MAX_BYTES,
-	SOUNDBOARD_MAX_DURATION_CEILING_MS,
 	SOUNDBOARD_MAX_SOUNDS_CEILING,
 	SOUNDBOARD_MAX_VOLUME,
 	SOUNDBOARD_MIN_DURATION_MS,
@@ -83,7 +82,7 @@ export const GuildSoundboardSoundResponse = z.object({
 	hash: z.string(),
 	extension: z.enum(SoundboardSoundExtensionValues),
 	content_type: z.string(),
-	duration_ms: z.number().int().min(0).max(SOUNDBOARD_MAX_DURATION_CEILING_MS),
+	duration_ms: z.number().int().min(0),
 	size_bytes: z.number().int().min(0).max(SOUNDBOARD_MAX_BYTES),
 	creator_id: SnowflakeStringType,
 	user: z
@@ -116,7 +115,7 @@ export const GuildSoundboardSettingsResponse = z.object({
 export type GuildSoundboardSettingsResponse = z.infer<typeof GuildSoundboardSettingsResponse>;
 
 export const GuildSoundboardSettingsUpdateRequest = z.object({
-	max_duration_ms: z.number().int().min(SOUNDBOARD_MIN_DURATION_MS).max(SOUNDBOARD_MAX_DURATION_CEILING_MS),
+	max_duration_ms: z.number().int().min(SOUNDBOARD_MIN_DURATION_MS),
 	max_sounds: z.number().int().min(1).max(SOUNDBOARD_MAX_SOUNDS_CEILING),
 	restart_on_repeat: z.boolean(),
 });
