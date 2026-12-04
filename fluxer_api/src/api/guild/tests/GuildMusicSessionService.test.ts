@@ -347,23 +347,63 @@ describe('GuildMusicSessionService', () => {
 	it('looks a track duration up once however many repeats a late joiner missed', async () => {
 		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T2], repeat: 'one'});
 		h.musicService.getTrackEntry.mockClear();
-		h.advance(24 * 60 * 60 * 1000);
+		h.advance(100_000);
 		const state = await h.service.getState(BOB, CHANNEL);
 		expect(state.status).toBe('playing');
-		expect(state.position_ms).toBeLessThan(30_000);
+		expect(state.position_ms).toBe(10_000);
 		expect(h.musicService.getTrackEntry.mock.calls.length).toBeLessThan(8);
 	});
 
-	it('keeps a repeat-all queue on the right track and position after a very long idle', async () => {
-		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2, T3], repeat: 'all'});
-		const lap = 60_000 + 30_000 + 45_000;
+	it('skips whole laps arithmetically for a short repeat-all queue within the grace period', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T2], repeat: 'all'});
 		h.musicService.getTrackEntry.mockClear();
-		h.advance(1000 * lap + 70_000);
+		h.advance(170_000);
 		const state = await h.service.getState(BOB, CHANNEL);
 		expect(state.status).toBe('playing');
-		expect(state.index).toBe(1);
-		expect(state.position_ms).toBe(10_000);
-		expect(h.musicService.getTrackEntry.mock.calls.length).toBeLessThan(12);
+		expect(state.index).toBe(0);
+		expect(state.position_ms).toBe(20_000);
+		expect(h.musicService.getTrackEntry.mock.calls.length).toBeLessThan(8);
+	});
+
+	it('saves and announces the advance once when a late end report catches the session up', async () => {
+		const started = await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2]});
+		h.dispatched.length = 0;
+		h.advance(60_400);
+		const first = await h.service.next(BOB, CHANNEL, T1);
+		expect(first.current_track?.id).toBe(T2.toString());
+		expect(first.revision).toBe(started.revision + 1);
+		expect(h.dispatched.length).toBe(2);
+		const second = await h.service.next(ALICE, CHANNEL, T1);
+		expect(second.revision).toBe(first.revision);
+		expect(h.dispatched.length).toBe(2);
+	});
+
+	it('treats a session as abandoned when a track ended long ago and nobody reported it', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2], repeat: 'all'});
+		h.advance(60_000 + 4 * 60_000);
+		const state = await h.service.getState(BOB, CHANNEL);
+		expect(state.status).toBe('stopped');
+		expect(state.position_ms).toBe(0);
+	});
+
+	it('does not stop a session whose listeners keep reporting track ends', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2], repeat: 'all'});
+		for (let lap = 0; lap < 6; lap++) {
+			h.advance(61_000);
+			await h.service.next(BOB, CHANNEL, T1);
+			h.advance(31_000);
+			await h.service.next(BOB, CHANNEL, T2);
+		}
+		expect((await h.service.getState(BOB, CHANNEL)).status).toBe('playing');
+	});
+
+	it('still fast-forwards a late joiner when the track only just ended', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2]});
+		h.advance(60_000 + 20_000);
+		const state = await h.service.getState(BOB, CHANNEL);
+		expect(state.status).toBe('playing');
+		expect(state.current_track?.id).toBe(T2.toString());
+		expect(state.position_ms).toBe(20_000);
 	});
 
 	it('applies the per-user command rate limit', async () => {

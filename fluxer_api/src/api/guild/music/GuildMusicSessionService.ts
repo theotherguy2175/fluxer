@@ -37,6 +37,9 @@ const LOCK_TTL_SECONDS = 10;
 const LOCK_ATTEMPTS = 20;
 const LOCK_RETRY_MS = 50;
 const END_OF_TRACK_TOLERANCE_MS = 2500;
+// A listening client reports the end of every track within seconds. If a track ended this long ago and no
+// one reported it, nobody has been in the channel, so the session is abandoned rather than fast-forwarded.
+const ABANDONED_AFTER_MS = 3 * 60 * 1000;
 
 interface StoredSession {
 	channelId: string;
@@ -261,6 +264,9 @@ export class GuildMusicSessionService {
 			}
 			const position = this.currentPositionMs(state, nowMs);
 			if (position < duration) return state;
+			if (position - duration > ABANDONED_AFTER_MS) {
+				return {...state, status: 'stopped', positionMs: 0, atMs: nowMs};
+			}
 			// Repeat one is just a position modulo the track length, however long nobody was listening.
 			if (state.repeat === 'one') return {...state, positionMs: position % duration, atMs: nowMs};
 			// Repeat all: once a full lap has been replayed, skip whole laps arithmetically.
@@ -400,10 +406,14 @@ export class GuildMusicSessionService {
 			};
 			const changed = await change(base, guildId, nowMs);
 			const next = changed ?? base;
-			const withRevision = changed ? {...next, revision: base.revision + 1} : next;
-			if (changed) await this.save(channelId, withRevision);
+			// Catching a stale session up (a track ended, the queue ran out) is a real change too: save and announce
+			// it, otherwise the stored session keeps its old start time and later looks as if nobody was listening.
+			const caughtUp = stored != null && base !== stored;
+			const persist = changed != null || caughtUp;
+			const withRevision = persist ? {...next, revision: base.revision + 1} : next;
+			if (persist) await this.save(channelId, withRevision);
 			const payload = await this.toPayload(guildId, withRevision, nowMs);
-			if (changed) await this.broadcast(guildId, channelId, payload);
+			if (persist) await this.broadcast(guildId, channelId, payload);
 			return payload;
 		});
 	}

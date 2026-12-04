@@ -317,3 +317,12 @@ The made-up "Navidrome mix" row is gone. The whole Navidrome library is now just
 songs from the whole library) when the server has no playlists, and, once it has playlists, a *Navidrome* submenu
 holding the playlists plus an *All songs* row for the whole library. The source key (`navidrome_library`) is
 unchanged, so saved ticks carry over.
+
+### Update: abandoned sessions and saved catch-ups
+
+- A track that ended more than 3 minutes ago without any client reporting it means nobody was listening, so the
+  session is stopped instead of fast-forwarded. This replaces the "next person to join an empty channel hears music
+  mid-song" gap. Verified by unit tests only; the 3-minute live check did not complete.
+- When the server catches a stale session up (a track ended, the queue ran out) it now saves and broadcasts the change
+  once. Before, the catch-up was only computed in memory, so the stored session kept its old start time and other
+  listeners were not told. Verified live: a two-song queue advanced and finished by itself with a listener present.
