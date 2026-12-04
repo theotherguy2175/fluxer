@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as VoiceStateCommands from '@app/features/devtools/commands/VoiceStateCommands';
+import * as GuildMusicCommands from '@app/features/expressions/commands/GuildMusicCommands';
 import * as GuildSoundboardCommands from '@app/features/expressions/commands/GuildSoundboardCommands';
 import {MORE_OPTIONS_DESCRIPTOR, TURN_OFF_CAMERA_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
 import Keybind from '@app/features/input/state/InputKeybind';
@@ -27,6 +28,7 @@ import {
 	VoiceCameraSettingsBottomSheet,
 	VoiceMoreOptionsBottomSheet,
 } from '@app/features/voice/components/bottomsheets/VoiceSettingsBottomSheets';
+import {MusicMenu} from '@app/features/voice/components/MusicMenu';
 import {
 	CameraPreviewModalInRoom,
 	CameraPreviewModalStandalone,
@@ -95,6 +97,7 @@ import {
 	DotsThreeIcon,
 	EyeSlashIcon,
 	GearIcon,
+	HeadphonesIcon,
 	MicrophoneIcon,
 	MicrophoneSlashIcon,
 	MonitorPlayIcon,
@@ -151,6 +154,10 @@ const AUDIO_SETTINGS_DESCRIPTOR = msg({
 const STOP_WATCHING_STREAM_DESCRIPTOR = msg({
 	message: 'Stop watching stream',
 	comment: 'Tooltip / button label in the voice control bar that stops watching a remote screen share.',
+});
+const MUSIC_DESCRIPTOR = msg({
+	message: 'Music',
+	comment: 'Voice control button label that opens the community music popover.',
 });
 const SOUNDBOARD_DESCRIPTOR = msg({
 	message: 'Soundboard',
@@ -610,6 +617,31 @@ const VoiceControlBarInner = observer(function VoiceControlBarInner() {
 			});
 		});
 	}, [renderSoundboardMenu, soundboardGuildId, soundboardChannelId]);
+	const canUseMusic =
+		soundboardMediaChannelId != null &&
+		soundboardMediaGuildId != null &&
+		GuildMusicCommands.isMusicEnabled(soundboardMediaGuildId);
+	const musicGuildId = canUseMusic ? soundboardMediaGuildId : null;
+	const musicChannelId = canUseMusic ? soundboardMediaChannelId : null;
+	const renderMusicMenu = useCallback(
+		(guildId: string, channelId: string) =>
+			({onClose}: {onClose: () => void}) => (
+				<MusicMenu
+					guildId={guildId}
+					channelId={channelId}
+					onClose={onClose}
+					data-flx="voice.voice-control-bar.render-music-menu.music-menu"
+				/>
+			),
+		[],
+	);
+	const handleMusicClick = useCallback(
+		(event: React.MouseEvent<HTMLButtonElement>) => {
+			if (!musicGuildId || !musicChannelId) return;
+			openAnchoredMenu(event, renderMusicMenu(musicGuildId, musicChannelId));
+		},
+		[openAnchoredMenu, renderMusicMenu, musicGuildId, musicChannelId],
+	);
 	const isCameraLimitReached = useMemo(() => {
 		if (isCameraEnabled) return false;
 		const voiceStates = MediaEngine.getAllVoiceStatesInChannel(MediaEngine.guildId ?? '', MediaEngine.channelId ?? '');
@@ -974,6 +1006,26 @@ const VoiceControlBarInner = observer(function VoiceControlBarInner() {
 								weight="bold"
 								className={styles.icon}
 								data-flx="voice.voice-control-bar.voice-control-bar-inner.icon--soundboard"
+							/>
+						</button>
+					</FocusRing>
+				</Tooltip>
+			)}
+			{musicGuildId && musicChannelId && (
+				<Tooltip text={i18n._(MUSIC_DESCRIPTOR)} data-flx="voice.voice-control-bar.voice-control-bar-inner.tooltip">
+					<FocusRing offset={-2} data-flx="voice.voice-control-bar.voice-control-bar-inner.focus-ring">
+						<button
+							type="button"
+							className={clsx(styles.button, styles.buttonMoreOptions)}
+							onClick={handleMusicClick}
+							aria-label={i18n._(MUSIC_DESCRIPTOR)}
+							aria-haspopup="menu"
+							data-flx="voice.voice-control-bar.voice-control-bar-inner.button.music-click"
+						>
+							<HeadphonesIcon
+								weight="bold"
+								className={styles.icon}
+								data-flx="voice.voice-control-bar.voice-control-bar-inner.icon"
 							/>
 						</button>
 					</FocusRing>

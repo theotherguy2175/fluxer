@@ -69,6 +69,8 @@ import {handleCallCreate} from '@app/features/voice/events/CallCreate';
 import {handleCallDelete} from '@app/features/voice/events/CallDelete';
 import {handleCallUpdate} from '@app/features/voice/events/CallUpdate';
 import {handleEntranceSoundPlay} from '@app/features/voice/events/EntranceSoundPlay';
+import {handleMusicLibraryUpdate} from '@app/features/voice/events/MusicLibraryUpdate';
+import {handleMusicStateUpdate} from '@app/features/voice/events/MusicStateUpdate';
 import {handleSoundboardSoundPlay} from '@app/features/voice/events/SoundboardSoundPlay';
 import {handleVoiceServerUpdate} from '@app/features/voice/events/VoiceServerUpdate';
 import {handleVoiceStateUpdate} from '@app/features/voice/events/VoiceStateUpdate';
@@ -157,6 +159,8 @@ export function createHandlerRegistry(): GatewayHandlerRegistry {
 	registry.set('CALL_DELETE', handleCallDelete as GatewayEventHandler);
 	registry.set('ENTRANCE_SOUND_PLAY', handleEntranceSoundPlay as GatewayEventHandler);
 	registry.set('SOUNDBOARD_SOUND_PLAY', handleSoundboardSoundPlay as GatewayEventHandler);
+	registry.set('MUSIC_STATE_UPDATE', handleMusicStateUpdate as GatewayEventHandler);
+	registry.set('MUSIC_LIBRARY_UPDATE', handleMusicLibraryUpdate as GatewayEventHandler);
 	registry.set('INVITE_CREATE', handleInviteCreate as GatewayEventHandler);
 	registry.set('INVITE_DELETE', handleInviteDelete as GatewayEventHandler);
 	registry.set('RELATIONSHIP_ADD', handleRelationshipAdd as GatewayEventHandler);

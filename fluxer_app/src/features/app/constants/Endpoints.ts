@@ -230,6 +230,12 @@ export const Endpoints = {
 	GUILD_SOUNDBOARD_SOUNDS: (guildId: string) => `/guilds/${guildId}/soundboard-sounds`,
 	GUILD_SOUNDBOARD_SOUND: (guildId: string, soundId: string) => `/guilds/${guildId}/soundboard-sounds/${soundId}`,
 	GUILD_SOUNDBOARD_SETTINGS: (guildId: string) => `/guilds/${guildId}/soundboard-settings`,
+	GUILD_MUSIC: (guildId: string) => `/guilds/${guildId}/music`,
+	GUILD_MUSIC_TRACKS: (guildId: string) => `/guilds/${guildId}/music-tracks`,
+	GUILD_MUSIC_TRACK: (guildId: string, trackId: string) => `/guilds/${guildId}/music-tracks/${trackId}`,
+	GUILD_MUSIC_PLAYLISTS: (guildId: string) => `/guilds/${guildId}/music-playlists`,
+	GUILD_MUSIC_PLAYLIST: (guildId: string, playlistId: string) => `/guilds/${guildId}/music-playlists/${playlistId}`,
+	VOICE_CHANNEL_MUSIC: (channelId: string) => `/voice/channels/${channelId}/music`,
 	GUILD_POLL_SETTINGS: (guildId: string) => `/guilds/${guildId}/poll-settings`,
 	CHANNEL_POLL_ANSWER_VOTE: (channelId: string, messageId: string, answerId: number) =>
 		`/channels/${channelId}/polls/${messageId}/answers/${answerId}/@me`,
