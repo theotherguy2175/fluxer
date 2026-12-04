@@ -18,6 +18,17 @@ const CLOCK_RESET_THRESHOLD_MS = 2000;
 
 type AudioWithSink = HTMLAudioElement & {setSinkId?: (sinkId: string) => Promise<void>};
 
+// Ears hear loudness logarithmically, so a linear slider crams all the useful range into its first
+// few percent. An exponent of 1.5 puts 100% at 0 dB, 50% near -9 dB, 10% near -30 dB and 1% at
+// exactly -60 dB; 0% is silent.
+const VOLUME_CURVE_EXPONENT = 1.5;
+
+/** Converts the 0-100 slider position to the 0-1 gain applied to the audio element. */
+export function musicGainFromPercent(percent: number): number {
+	const clamped = Math.min(100, Math.max(0, percent));
+	return clamped === 0 ? 0 : (clamped / 100) ** VOLUME_CURVE_EXPONENT;
+}
+
 /**
  * Plays the voice channel's shared music session on this client only.
  *
@@ -66,7 +77,7 @@ class MusicPlaybackEngine {
 	private applyVolume(volumePercent: number, muted: boolean): void {
 		if (!this.audio) return;
 		this.audio.muted = muted;
-		this.audio.volume = Math.min(1, Math.max(0, volumePercent / 100));
+		this.audio.volume = musicGainFromPercent(volumePercent);
 	}
 
 	private serverNow(): number {

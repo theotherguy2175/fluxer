@@ -2,7 +2,7 @@
 
 import * as GuildMusicCommands from '@app/features/expressions/commands/GuildMusicCommands';
 import MediaEngine from '@app/features/voice/engine/MediaEngineFacade';
-import MusicPlaybackEngine from '@app/features/voice/engine/MusicPlaybackEngine';
+import MusicPlaybackEngine, {musicGainFromPercent} from '@app/features/voice/engine/MusicPlaybackEngine';
 import MusicSession from '@app/features/voice/state/MusicSession';
 import type {MusicStateResponse} from '@fluxer/schema/src/domains/guild/GuildMusicSchemas';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -152,12 +152,22 @@ describe('MusicPlaybackEngine', () => {
 		expect(audio.currentTime).toBeCloseTo(10, 1);
 	});
 
-	it('applies the local volume as a 0-1 fraction and the mute switch', () => {
+	it('maps the slider to gain on a perceptual curve: 1% is -60 dB, 100% is 0 dB, 0% is silent', () => {
+		expect(musicGainFromPercent(100)).toBe(1);
+		expect(musicGainFromPercent(0)).toBe(0);
+		expect(20 * Math.log10(musicGainFromPercent(1))).toBeCloseTo(-60, 5);
+		expect(20 * Math.log10(musicGainFromPercent(10))).toBeCloseTo(-30, 5);
+		expect(20 * Math.log10(musicGainFromPercent(50))).toBeCloseTo(-9.03, 1);
+		expect(musicGainFromPercent(150)).toBe(1);
+		expect(musicGainFromPercent(-5)).toBe(0);
+	});
+
+	it('applies the local volume through the curve and the mute switch', () => {
 		MusicPlaybackEngine.initialize();
 		MusicPlaybackEngine.applyState(makeState({revision: 30}));
-		expect(mainAudio().volume).toBeCloseTo(0.1, 5);
+		expect(mainAudio().volume).toBeCloseTo(musicGainFromPercent(10), 5);
 		MusicSession.setVolume(40);
-		expect(mainAudio().volume).toBeCloseTo(0.4, 5);
+		expect(mainAudio().volume).toBeCloseTo(musicGainFromPercent(40), 5);
 		MusicSession.setMuted(true);
 		expect(mainAudio().muted).toBe(true);
 	});

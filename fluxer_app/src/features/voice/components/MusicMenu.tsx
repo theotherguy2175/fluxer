@@ -35,12 +35,13 @@ import {
 } from '@phosphor-icons/react';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 
 const logger = new Logger('MusicMenu');
 
 const MUSIC_FILE_PICKER_ACCEPT = ['audio/*', ...MUSIC_TRACK_EXTENSIONS.map((ext) => `.${ext}`)].join(',');
 const PROGRESS_TICK_MS = 500;
+const SEEK_COMMIT_DELAY_MS = 350;
 
 const TITLE_DESCRIPTOR = msg({message: 'Music', comment: 'Heading of the voice music popover.'});
 const NOTHING_PLAYING_DESCRIPTOR = msg({
@@ -50,6 +51,10 @@ const NOTHING_PLAYING_DESCRIPTOR = msg({
 const MY_VOLUME_DESCRIPTOR = msg({
 	message: 'Music volume (only for you)',
 	comment: 'Accessible label of the local music volume slider.',
+});
+const SEEK_DESCRIPTOR = msg({
+	message: 'Song position',
+	comment: 'Accessible label of the slider that seeks within the current song for everyone in the call.',
 });
 const MUTE_DESCRIPTOR = msg({
 	message: 'Mute music',
@@ -117,6 +122,8 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [positionMs, setPositionMs] = useState(0);
+	const [scrubMs, setScrubMs] = useState<number | null>(null);
+	const seekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const [navidromeAvailable, setNavidromeAvailable] = useState(false);
 	const [view, setView] = useState<'library' | 'navidrome'>('library');
 	const libraryVersion = MusicSession.libraryVersion(guildId);
@@ -197,13 +204,31 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 		[guildId, run],
 	);
 
+	// Keyboard steps commit one value each; wait for a pause so holding an arrow sends a single seek.
+	const commitSeek = useCallback(
+		(value: number) => {
+			setScrubMs(value);
+			if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
+			seekTimerRef.current = setTimeout(() => {
+				void run(() => GuildMusicCommands.seek(channelId, value)).finally(() => setScrubMs(null));
+			}, SEEK_COMMIT_DELAY_MS);
+		},
+		[channelId, run],
+	);
+
+	useEffect(
+		() => () => {
+			if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
+		},
+		[],
+	);
+
 	const tracks = library?.tracks ?? [];
 	const playlists = library?.playlists ?? [];
 	const current = state?.current_track ?? null;
 	const isPlaying = state?.status === 'playing';
 	const hasSession = state != null && state.status !== 'stopped' && current != null;
 	const durationMs = current?.duration_ms ?? 0;
-	const progress = durationMs > 0 ? Math.min(100, (positionMs / durationMs) * 100) : 0;
 	const repeat = state?.repeat ?? 'off';
 
 	const cycleRepeat = () => {
@@ -281,15 +306,22 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 								{current.artist}
 							</div>
 						)}
-						<div className={styles.progressBar} aria-hidden="true" data-flx="voice.music-menu.progress-bar">
-							<div
-								className={styles.progressFill}
-								style={{width: `${progress}%`}}
-								data-flx="voice.music-menu.progress-fill"
-							/>
-						</div>
+						<Slider
+							value={Math.min(scrubMs ?? positionMs, durationMs)}
+							defaultValue={0}
+							factoryDefaultValue={0}
+							minValue={0}
+							maxValue={Math.max(1000, durationMs)}
+							step={1000}
+							disabled={!canControl}
+							ariaLabel={i18n._(SEEK_DESCRIPTOR)}
+							onValueRender={(value) => formatDuration(value)}
+							asValueChanges={(value) => setScrubMs(value)}
+							onValueChange={(value) => commitSeek(value)}
+							data-flx="voice.music-menu.seek-slider"
+						/>
 						<div className={styles.progressTimes} data-flx="voice.music-menu.progress-times">
-							<span data-flx="voice.music-menu.span">{formatDuration(positionMs)}</span>
+							<span data-flx="voice.music-menu.span">{formatDuration(scrubMs ?? positionMs)}</span>
 							<span data-flx="voice.music-menu.span--2">{formatDuration(durationMs)}</span>
 						</div>
 					</>
