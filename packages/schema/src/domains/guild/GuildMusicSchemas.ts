@@ -5,6 +5,7 @@ import {
 	MUSIC_MAX_BYTES,
 	MUSIC_MAX_PLAYLIST_TRACKS,
 	MUSIC_MAX_QUEUE_LENGTH,
+	MUSIC_NAVIDROME_ADD_PERMISSIONS,
 	MUSIC_NAME_MAX_LENGTH,
 	MUSIC_PLAYLIST_NAME_MAX_LENGTH,
 	MUSIC_REPEAT_MODES,
@@ -204,7 +205,26 @@ export const SubsonicPlaylistResponse = z.object({
 	cover_url: z.string().url().nullable(),
 });
 
-export const SubsonicStatusResponse = z.object({enabled: z.boolean()});
+export const SubsonicStatusResponse = z.object({
+	enabled: z.boolean().describe('Whether Navidrome can be used from this guild'),
+	add_permission: z.enum(MUSIC_NAVIDROME_ADD_PERMISSIONS).describe('Permission needed to add songs from Navidrome'),
+});
+
+export const GuildMusicSettingsResponse = z.object({
+	instance_navidrome_available: z
+		.boolean()
+		.describe('Whether the instance has a Navidrome server connected and this guild is allowed to use it'),
+	navidrome_enabled: z.boolean(),
+	navidrome_add_permission: z.enum(MUSIC_NAVIDROME_ADD_PERMISSIONS),
+});
+
+export const GuildMusicSettingsUpdateRequest = z.object({
+	navidrome_enabled: z.boolean().optional(),
+	navidrome_add_permission: z.enum(MUSIC_NAVIDROME_ADD_PERMISSIONS).optional(),
+});
+
+export type GuildMusicSettingsResponse = z.infer<typeof GuildMusicSettingsResponse>;
+export type GuildMusicSettingsUpdateRequest = z.infer<typeof GuildMusicSettingsUpdateRequest>;
 
 export const SubsonicSearchQuery = z.object({q: createStringType(1, 100)});
 

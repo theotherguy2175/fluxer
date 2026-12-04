@@ -11,6 +11,7 @@ import GuildRolesTab from '@app/features/guild/components/modals/guild_tabs/Guil
 import GuildSoundboardTab from '@app/features/guild/components/modals/guild_tabs/GuildSoundboardTab';
 import GuildStickersTab from '@app/features/guild/components/modals/guild_tabs/GuildStickersTab';
 import GuildVanityURLTab from '@app/features/guild/components/modals/guild_tabs/GuildVanityURLTab';
+import GuildMusicTab from '@app/features/guild/components/modals/guild_tabs/GuildMusicTab';
 import GuildWebhooksTab from '@app/features/guild/components/modals/guild_tabs/GuildWebhooksTab';
 import GuildOverviewTab from '@app/features/guild/components/modals/guild_tabs/guild_overview_tab';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -27,6 +28,7 @@ import {
 	type IconWeight,
 	LinkIcon,
 	ProhibitIcon,
+	MusicNotesIcon,
 	ShieldIcon,
 	SmileyIcon,
 	SpeakerHighIcon,
@@ -76,6 +78,11 @@ const ACTIVITY_LOG_DESCRIPTOR = msg({
 	context: 'community-settings-tab',
 	comment: 'Community settings tab showing activity log entries and moderation history.',
 });
+const MUSIC_DESCRIPTOR = msg({
+	message: 'Music',
+	context: 'community-settings-tab',
+	comment: 'Community settings tab (under Integrations) for connecting a music server such as Navidrome.',
+});
 const WEBHOOKS_DESCRIPTOR = msg({
 	message: 'Webhooks',
 	context: 'community-settings-tab',
@@ -116,6 +123,7 @@ export type GuildSettingsTabType =
 	| 'polls'
 	| 'moderation'
 	| 'audit_log'
+	| 'music'
 	| 'webhooks'
 	| 'vanity_url'
 	| 'discovery'
@@ -238,6 +246,14 @@ const GUILD_SETTINGS_TABS_DESCRIPTORS: Array<GuildSettingsTabDescriptor> = [
 		component: GuildVanityURLTab,
 		permission: Permissions.MANAGE_GUILD,
 		requireFeature: GuildFeatures.VANITY_URL,
+	},
+	{
+		type: 'music',
+		category: 'integrations',
+		label: MUSIC_DESCRIPTOR,
+		icon: MusicNotesIcon,
+		component: GuildMusicTab,
+		permission: Permissions.MANAGE_GUILD,
 	},
 	{
 		type: 'webhooks',

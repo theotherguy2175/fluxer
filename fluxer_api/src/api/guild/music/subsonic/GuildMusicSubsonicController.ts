@@ -26,7 +26,7 @@ import {Validator} from '../../../Validator';
 import {serializeMusicTrack} from '../GuildMusicController';
 import {verifyMusicStreamToken} from './MusicStreamToken';
 import type {SubsonicAlbum, SubsonicPlaylist, SubsonicSong} from './SubsonicClient';
-import {getSubsonicClient, isSubsonicAvailableFor, subsonicCoverUrl} from './SubsonicProvider';
+import {getSubsonicClient, subsonicCoverUrl} from './SubsonicProvider';
 
 const COVER_SIZE_PX = 300;
 const FORWARDED_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified'];
@@ -84,7 +84,7 @@ export function GuildMusicSubsonicController(app: HonoApp) {
 		}),
 		async (ctx) => {
 			const guildId = createGuildID(ctx.req.valid('param').guild_id);
-			return ctx.json({enabled: isSubsonicAvailableFor(guildId)}, 200);
+			return ctx.json(await ctx.get('guildMusicService').navidromeStatus(ctx.get('user').id, guildId), 200);
 		},
 	);
 

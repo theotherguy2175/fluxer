@@ -92,3 +92,14 @@ export type MusicPlaybackStatus = 'playing' | 'paused' | 'stopped';
 export type MusicRepeatMode = 'off' | 'all' | 'one';
 
 export const MUSIC_REPEAT_MODES: ReadonlyArray<MusicRepeatMode> = Object.freeze(['off', 'all', 'one']);
+
+// Who may add songs from the connected Navidrome server into a community's library.
+export const MUSIC_NAVIDROME_ADD_PERMISSIONS = ['manage_guild', 'manage_expressions', 'create_expressions'] as const;
+export type MusicNavidromeAddPermission = (typeof MUSIC_NAVIDROME_ADD_PERMISSIONS)[number];
+export const MUSIC_NAVIDROME_DEFAULT_ADD_PERMISSION: MusicNavidromeAddPermission = 'manage_guild';
+
+export function normalizeNavidromeAddPermission(value: string | null | undefined): MusicNavidromeAddPermission {
+	return (MUSIC_NAVIDROME_ADD_PERMISSIONS as ReadonlyArray<string>).includes(value ?? '')
+		? (value as MusicNavidromeAddPermission)
+		: MUSIC_NAVIDROME_DEFAULT_ADD_PERMISSION;
+}

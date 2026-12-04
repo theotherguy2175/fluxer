@@ -329,6 +329,20 @@ export const GUILD_SOUNDBOARD_SOUND_COLUMNS = [
 	'version',
 ] as const satisfies ReadonlyArray<keyof GuildSoundboardSoundRow>;
 
+export interface GuildMusicSettingsRow {
+	guild_id: GuildID;
+	navidrome_enabled: Nullish<boolean>;
+	navidrome_add_permission: Nullish<string>;
+	version: number;
+}
+
+export const GUILD_MUSIC_SETTINGS_COLUMNS = [
+	'guild_id',
+	'navidrome_enabled',
+	'navidrome_add_permission',
+	'version',
+] as const satisfies ReadonlyArray<keyof GuildMusicSettingsRow>;
+
 export interface GuildSoundboardSettingsRow {
 	guild_id: GuildID;
 	max_duration_ms: number;

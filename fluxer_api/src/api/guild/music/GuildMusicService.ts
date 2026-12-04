@@ -14,7 +14,9 @@ import {
 	MUSIC_SOURCE_UPLOAD,
 	MUSIC_TRACK_EXT_TO_MIME,
 	MUSIC_TRACK_PATH_PREFIX,
+	type MusicNavidromeAddPermission,
 	type MusicTrackExtension,
+	normalizeNavidromeAddPermission,
 	musicTrackExtensionFromFormat,
 	musicTrackExtensionFromMime,
 } from '@fluxer/constants/src/MusicConstants';
@@ -46,7 +48,7 @@ import {getCachedUserPartialResponses} from '../../user/UserCacheHelpers';
 import {requirePermission} from '../../utils/PermissionUtils';
 import type {GuildMusicPlaylist, GuildMusicRepository} from './GuildMusicRepository';
 import {createMusicStreamToken} from './subsonic/MusicStreamToken';
-import {requireSubsonicClient} from './subsonic/SubsonicProvider';
+import {isSubsonicAvailableFor, requireSubsonicClient} from './subsonic/SubsonicProvider';
 
 interface UploadMusicTrackParams {
 	userId: UserID;
@@ -260,12 +262,82 @@ export class GuildMusicService {
 		return {track, url: this.cdnUrlFor(track), user: users.get(track.creatorId) ?? null};
 	}
 
-	/** Checks that the user is in the guild and that Navidrome is enabled for it, then returns the client. */
+	private async loadNavidromeSettings(guildId: GuildID) {
+		const row = await this.repository.getSettings(guildId);
+		return {
+			enabled: row?.navidrome_enabled === true,
+			addPermission: normalizeNavidromeAddPermission(row?.navidrome_add_permission),
+			version: row?.version ?? 0,
+		};
+	}
+
+	private navidromeAddPermissionFlag(level: MusicNavidromeAddPermission): bigint {
+		switch (level) {
+			case 'create_expressions':
+				return Permissions.CREATE_EXPRESSIONS;
+			case 'manage_expressions':
+				return Permissions.MANAGE_EXPRESSIONS;
+			default:
+				return Permissions.MANAGE_GUILD;
+		}
+	}
+
+	/** What the music popover needs to know: is Navidrome usable here, and who may add from it. */
+	async navidromeStatus(
+		userId: UserID,
+		guildId: GuildID,
+	): Promise<{enabled: boolean; add_permission: MusicNavidromeAddPermission}> {
+		await this.gatewayService.getGuildData({guildId, userId});
+		const settings = await this.loadNavidromeSettings(guildId);
+		return {
+			enabled: this.instanceLimits().enabled && isSubsonicAvailableFor(guildId) && settings.enabled,
+			add_permission: settings.addPermission,
+		};
+	}
+
+	/** Checks the user is in the guild and Navidrome is on for it (instance and community), then returns the client. */
 	async assertSubsonicAccess(userId: UserID, guildId: GuildID) {
 		this.assertEnabled();
 		const client = requireSubsonicClient(guildId);
 		await this.gatewayService.getGuildData({guildId, userId});
+		const settings = await this.loadNavidromeSettings(guildId);
+		if (!settings.enabled) {
+			throw new FeatureTemporarilyDisabledError();
+		}
 		return client;
+	}
+
+	async getSettings(userId: UserID, guildId: GuildID) {
+		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.MANAGE_GUILD});
+		const settings = await this.loadNavidromeSettings(guildId);
+		return {
+			instance_navidrome_available: isSubsonicAvailableFor(guildId),
+			navidrome_enabled: settings.enabled,
+			navidrome_add_permission: settings.addPermission,
+		};
+	}
+
+	async updateSettings(params: {
+		userId: UserID;
+		guildId: GuildID;
+		navidromeEnabled?: boolean;
+		navidromeAddPermission?: MusicNavidromeAddPermission;
+	}) {
+		const {userId, guildId} = params;
+		this.assertEnabled();
+		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.MANAGE_GUILD});
+		if (params.navidromeEnabled === true && !isSubsonicAvailableFor(guildId)) {
+			throw new FeatureTemporarilyDisabledError();
+		}
+		const current = await this.loadNavidromeSettings(guildId);
+		await this.repository.upsertSettings({
+			guild_id: guildId,
+			navidrome_enabled: params.navidromeEnabled ?? current.enabled,
+			navidrome_add_permission: params.navidromeAddPermission ?? current.addPermission,
+			version: current.version + 1,
+		});
+		await this.dispatchLibraryUpdate(guildId);
+		return this.getSettings(userId, guildId);
 	}
 
 	/**
@@ -279,7 +351,15 @@ export class GuildMusicService {
 		const {userId, guildId} = params;
 		this.assertEnabled();
 		const client = requireSubsonicClient(guildId);
-		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.CREATE_EXPRESSIONS});
+		const settings = await this.loadNavidromeSettings(guildId);
+		if (!settings.enabled) {
+			throw new FeatureTemporarilyDisabledError();
+		}
+		await requirePermission(this.gatewayService, {
+			guildId,
+			userId,
+			permission: this.navidromeAddPermissionFlag(settings.addPermission),
+		});
 		const existing = await this.repository.listTracks(guildId);
 		const limits = this.getLimits();
 		const alreadyAdded = new Set(

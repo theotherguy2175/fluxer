@@ -9,6 +9,8 @@ import {resolveLimit} from '@fluxer/limits/src/LimitResolver';
 import type {
 	GuildMusicLibraryResponse,
 	GuildMusicPlaylistResponse,
+	GuildMusicSettingsResponse,
+	GuildMusicSettingsUpdateRequest,
 	GuildMusicTrackResponse,
 	MusicStateResponse,
 	SubsonicAddTracksResponse,
@@ -89,14 +91,27 @@ export async function removePlaylist(guildId: string, playlistId: string): Promi
 	}
 }
 
-export async function navidromeEnabled(guildId: string): Promise<boolean> {
+export async function navidromeStatus(guildId: string): Promise<SubsonicStatusResponse> {
 	try {
 		const response = await http.get<SubsonicStatusResponse>(Endpoints.GUILD_MUSIC_NAVIDROME(guildId));
-		return response.body.enabled;
+		return response.body;
 	} catch (error) {
 		logger.debug(`Could not check Navidrome availability for guild ${guildId}:`, error);
-		return false;
+		return {enabled: false, add_permission: 'manage_guild'};
 	}
+}
+
+export async function getSettings(guildId: string): Promise<GuildMusicSettingsResponse> {
+	const response = await http.get<GuildMusicSettingsResponse>(Endpoints.GUILD_MUSIC_SETTINGS(guildId));
+	return response.body;
+}
+
+export async function updateSettings(
+	guildId: string,
+	patch: GuildMusicSettingsUpdateRequest,
+): Promise<GuildMusicSettingsResponse> {
+	const response = await http.patch<GuildMusicSettingsResponse>(Endpoints.GUILD_MUSIC_SETTINGS(guildId), {body: patch});
+	return response.body;
 }
 
 export async function navidromeSearch(guildId: string, query: string): Promise<SubsonicSearchResponse> {

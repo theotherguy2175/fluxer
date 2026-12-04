@@ -16,6 +16,7 @@ import {MUSIC_MAX_BYTES, MUSIC_TRACK_EXTENSIONS} from '@fluxer/constants/src/Mus
 import type {
 	GuildMusicLibraryResponse,
 	GuildMusicTrackResponse,
+	SubsonicStatusResponse,
 } from '@fluxer/schema/src/domains/guild/GuildMusicSchemas';
 import {msg} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react/macro';
@@ -124,20 +125,27 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 	const [positionMs, setPositionMs] = useState(0);
 	const [scrubMs, setScrubMs] = useState<number | null>(null);
 	const seekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const [navidromeAvailable, setNavidromeAvailable] = useState(false);
+	const [navidromeStatus, setNavidromeStatus] = useState<SubsonicStatusResponse | null>(null);
 	const [view, setView] = useState<'library' | 'navidrome'>('library');
 	const libraryVersion = MusicSession.libraryVersion(guildId);
 
 	useEffect(() => {
-		if (!canAdd) return;
 		let cancelled = false;
-		void GuildMusicCommands.navidromeEnabled(guildId).then((enabled) => {
-			if (!cancelled) setNavidromeAvailable(enabled);
+		void GuildMusicCommands.navidromeStatus(guildId).then((result) => {
+			if (!cancelled) setNavidromeStatus(result);
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [guildId, canAdd]);
+	}, [guildId, libraryVersion]);
+
+	const navidromeAddFlag =
+		navidromeStatus?.add_permission === 'create_expressions'
+			? Permissions.CREATE_EXPRESSIONS
+			: navidromeStatus?.add_permission === 'manage_expressions'
+				? Permissions.MANAGE_EXPRESSIONS
+				: Permissions.MANAGE_GUILD;
+	const canUseNavidrome = (navidromeStatus?.enabled ?? false) && Permission.can(navidromeAddFlag, {guildId});
 
 	useEffect(() => {
 		let cancelled = false;
@@ -449,7 +457,7 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 									</button>
 								</>
 							)}
-							{canAdd && navidromeAvailable && (
+							{canUseNavidrome && (
 								<button
 									type="button"
 									className={styles.textButton}

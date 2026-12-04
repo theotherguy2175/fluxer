@@ -3,9 +3,9 @@
 import type {GuildID, MusicPlaylistID, MusicTrackID, UserID} from '../../BrandedTypes';
 import {createMusicTrackID} from '../../BrandedTypes';
 import {deleteOneOrMany, fetchMany, fetchOne, upsertOne} from '../../database/CassandraQueryExecution';
-import type {GuildMusicPlaylistRow, GuildMusicTrackRow} from '../../database/types/GuildTypes';
+import type {GuildMusicPlaylistRow, GuildMusicSettingsRow, GuildMusicTrackRow} from '../../database/types/GuildTypes';
 import {GuildMusicTrack} from '../../models/GuildMusicTrack';
-import {GuildMusicPlaylists, GuildMusicTracks} from '../../Tables';
+import {GuildMusicPlaylists, GuildMusicSettings, GuildMusicTracks} from '../../Tables';
 
 const LIST_TRACKS_CQL = GuildMusicTracks.selectCql({
 	where: GuildMusicTracks.where.eq('guild_id'),
@@ -19,6 +19,11 @@ const LIST_PLAYLISTS_CQL = GuildMusicPlaylists.selectCql({
 });
 const FETCH_PLAYLIST_CQL = GuildMusicPlaylists.selectCql({
 	where: [GuildMusicPlaylists.where.eq('guild_id'), GuildMusicPlaylists.where.eq('playlist_id')],
+	limit: 1,
+});
+
+const FETCH_SETTINGS_CQL = GuildMusicSettings.selectCql({
+	where: GuildMusicSettings.where.eq('guild_id'),
 	limit: 1,
 });
 
@@ -111,5 +116,14 @@ export class GuildMusicRepository {
 
 	async deletePlaylist(guildId: GuildID, playlistId: MusicPlaylistID): Promise<void> {
 		await deleteOneOrMany(GuildMusicPlaylists.deleteByPk({guild_id: guildId, playlist_id: playlistId}));
+	}
+
+	async getSettings(guildId: GuildID): Promise<GuildMusicSettingsRow | null> {
+		return fetchOne<GuildMusicSettingsRow>(FETCH_SETTINGS_CQL, {guild_id: guildId});
+	}
+
+	async upsertSettings(settings: GuildMusicSettingsRow): Promise<GuildMusicSettingsRow> {
+		await upsertOne(GuildMusicSettings.upsertAll(settings));
+		return settings;
 	}
 }

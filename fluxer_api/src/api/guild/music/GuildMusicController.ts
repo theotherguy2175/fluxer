@@ -8,6 +8,8 @@ import {
 	GuildMusicPlaylistCreateRequest,
 	GuildMusicPlaylistResponse,
 	GuildMusicPlaylistUpdateRequest,
+	GuildMusicSettingsResponse,
+	GuildMusicSettingsUpdateRequest,
 	GuildMusicTrackResponse,
 	GuildMusicTrackUpdateRequest,
 	GuildMusicTrackUploadRequest,
@@ -247,6 +249,53 @@ export function GuildMusicController(app: HonoApp) {
 				.get('guildMusicService')
 				.deletePlaylist(userId, createGuildID(guild_id), createMusicPlaylistID(playlist_id));
 			return ctx.body(null, 204);
+		},
+	);
+	app.get(
+		'/guilds/:guild_id/music-settings',
+		RateLimitMiddleware(RateLimitConfigs.GUILD_MUSIC_LIST),
+		LoginRequired,
+		Validator('param', GuildIdParam),
+		OpenAPI({
+			operationId: 'get_guild_music_settings',
+			summary: 'Get guild music settings',
+			description: 'Returns the music source settings of the guild. Requires the Manage Guild permission.',
+			responseSchema: GuildMusicSettingsResponse,
+			statusCode: 200,
+			security: ['botToken', 'bearerToken', 'sessionToken'],
+			tags: ['Guilds'],
+		}),
+		async (ctx) => {
+			const guildId = createGuildID(ctx.req.valid('param').guild_id);
+			return ctx.json(await ctx.get('guildMusicService').getSettings(ctx.get('user').id, guildId), 200);
+		},
+	);
+	app.patch(
+		'/guilds/:guild_id/music-settings',
+		RateLimitMiddleware(RateLimitConfigs.GUILD_MUSIC_MUTATE),
+		LoginRequired,
+		Validator('param', GuildIdParam),
+		Validator('json', GuildMusicSettingsUpdateRequest),
+		OpenAPI({
+			operationId: 'update_guild_music_settings',
+			summary: 'Update guild music settings',
+			description:
+				'Turns the Navidrome music source on or off for the guild and chooses who may add songs from it. Requires the Manage Guild permission.',
+			requestSchema: GuildMusicSettingsUpdateRequest,
+			responseSchema: GuildMusicSettingsResponse,
+			statusCode: 200,
+			security: ['botToken', 'bearerToken', 'sessionToken'],
+			tags: ['Guilds'],
+		}),
+		async (ctx) => {
+			const body = ctx.req.valid('json');
+			const result = await ctx.get('guildMusicService').updateSettings({
+				userId: ctx.get('user').id,
+				guildId: createGuildID(ctx.req.valid('param').guild_id),
+				navidromeEnabled: body.navidrome_enabled,
+				navidromeAddPermission: body.navidrome_add_permission,
+			});
+			return ctx.json(result, 200);
 		},
 	);
 }

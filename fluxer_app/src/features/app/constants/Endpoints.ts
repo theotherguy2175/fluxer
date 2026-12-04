@@ -235,6 +235,7 @@ export const Endpoints = {
 	GUILD_MUSIC_TRACK: (guildId: string, trackId: string) => `/guilds/${guildId}/music-tracks/${trackId}`,
 	GUILD_MUSIC_PLAYLISTS: (guildId: string) => `/guilds/${guildId}/music-playlists`,
 	GUILD_MUSIC_PLAYLIST: (guildId: string, playlistId: string) => `/guilds/${guildId}/music-playlists/${playlistId}`,
+	GUILD_MUSIC_SETTINGS: (guildId: string) => `/guilds/${guildId}/music-settings`,
 	GUILD_MUSIC_NAVIDROME: (guildId: string) => `/guilds/${guildId}/music/navidrome`,
 	GUILD_MUSIC_NAVIDROME_TRACKS: (guildId: string) => `/guilds/${guildId}/music-tracks/navidrome`,
 	VOICE_CHANNEL_MUSIC: (channelId: string) => `/voice/channels/${channelId}/music`,
