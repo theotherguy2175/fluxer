@@ -196,7 +196,7 @@ export class GuildMusicSessionService {
 			guildId,
 			userId,
 			channelId,
-			permission: Permissions.USE_SOUNDBOARD,
+			permission: Permissions.CONTROL_MUSIC,
 		});
 		return guildId;
 	}

@@ -222,3 +222,17 @@ Songs can be added to a guild library straight from a Navidrome (Subsonic API) s
 - **Verified**: 9 + 7 + 10 server tests and 12 client tests added; real-browser runs for the seek slider (keyboard and
   click), the volume curve (measured `audio.volume` -30 dB at 10%, -60 dB at 1%), the settings tab (toggle saves),
   and the sources menu (Navidrome mix shuffle, library play, both together).
+
+## Control Music permission (2026-12-04, later)
+
+- New permission bit **`CONTROL_MUSIC` (55)**, in `packages/constants/src/ChannelConstants.ts`. It gates starting,
+  pausing, skipping, seeking and stopping the shared music in a voice channel; it replaces the borrowed
+  `USE_SOUNDBOARD` check in `GuildMusicSessionService` and the client's `canControl`. It is **on by default**
+  (`DEFAULT_PERMISSIONS`) and not an elevated permission, and it can be set per role and per voice channel.
+- It appears in the role and channel permission editors right after *Use soundboard*.
+- **Existing communities** need a one-time backfill, like `USE_SOUNDBOARD` and `SEND_POLLS` before it:
+  `psql "<api postgres>" -f fluxer_api/scripts/backfill-control-music-permission.sql`, then restart the API and
+  gateway. The script is idempotent (verified on the local dev database: 1 row updated, then 0).
+- Re-check `ChannelConstants.ts` after each upstream merge: bit 55 is free upstream so far (`CLAUDE.md` tracks ours).
+- What the permission does **not** cover: uploading songs (Create Expressions), deleting others' songs (Manage
+  Expressions), and Navidrome (set per community under Integrations, *Music*).

@@ -206,6 +206,7 @@ export const Permissions = {
 	BYPASS_SLOWMODE: 1n << 52n,
 	UPDATE_RTC_REGION: 1n << 53n,
 	VIEW_CHANNEL_MEMBERS: 1n << 54n,
+	CONTROL_MUSIC: 1n << 55n,
 } as const;
 export const PermissionsDescriptions: Record<keyof typeof Permissions, string> = {
 	CREATE_INSTANT_INVITE: 'Allows creation of instant invites',
@@ -247,6 +248,7 @@ export const PermissionsDescriptions: Record<keyof typeof Permissions, string> =
 	BYPASS_SLOWMODE: 'Allows bypassing slowmode',
 	UPDATE_RTC_REGION: 'Allows updating the voice region',
 	VIEW_CHANNEL_MEMBERS: 'Allows viewing the member list in a channel',
+	CONTROL_MUSIC: 'Allows starting, pausing and skipping shared music in a voice channel',
 };
 export const ALL_PERMISSIONS = Object.values(Permissions).reduce((acc, p) => acc | p, 0n);
 export const DEFAULT_PERMISSIONS =
@@ -266,6 +268,7 @@ export const DEFAULT_PERMISSIONS =
 	Permissions.USE_EXTERNAL_STICKERS |
 	Permissions.USE_SOUNDBOARD |
 	Permissions.SEND_POLLS |
+	Permissions.CONTROL_MUSIC |
 	Permissions.VIEW_CHANNEL_MEMBERS;
 export const ElevatedPermissions =
 	Permissions.KICK_MEMBERS |

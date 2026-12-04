@@ -163,7 +163,7 @@ interface MusicMenuProps {
 export const MusicMenu = observer(function MusicMenu({guildId, channelId}: MusicMenuProps) {
 	const {i18n} = useLingui();
 	const state = MusicSession.state;
-	const canControl = Permission.can(Permissions.USE_SOUNDBOARD, {channelId});
+	const canControl = Permission.can(Permissions.CONTROL_MUSIC, {channelId});
 	const canAdd = Permission.can(Permissions.CREATE_EXPRESSIONS, {guildId});
 	const canManage = canAdd || Permission.can(Permissions.MANAGE_EXPRESSIONS, {guildId});
 	const [library, setLibrary] = useState<GuildMusicLibraryResponse | null>(null);

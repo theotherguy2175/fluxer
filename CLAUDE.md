@@ -593,8 +593,8 @@ Things seen during a cold dev start (all self-resolving, don't panic):
   arrive. Adding it means a new Deployment plus a fifth built image.
 - **The `recon` service was deleted upstream** (`#2808`). We never
   deployed it, so nothing to clean up.
-- Permission bits: ours are `USE_SOUNDBOARD` (42) and `SEND_POLLS` (49).
-  Upstream has left both free so far — re-check
+- Permission bits: ours are `USE_SOUNDBOARD` (42), `SEND_POLLS` (49) and `CONTROL_MUSIC` (55).
+  Upstream has left all three free so far — re-check
   `packages/constants/src/ChannelConstants.ts` after each merge, since a
   collision would silently grant the wrong permission.
 

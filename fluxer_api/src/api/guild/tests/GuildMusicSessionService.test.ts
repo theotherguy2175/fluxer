@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type {IKVProvider} from '@pkgs/kv_client/src/IKVProvider';
+import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {
 	createChannelID,
@@ -272,6 +273,15 @@ describe('GuildMusicSessionService', () => {
 	it('refuses commands from members without the permission', async () => {
 		h.gateway.checkPermission.mockResolvedValueOnce(false);
 		await expect(h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]})).rejects.toThrow();
+	});
+
+	it('asks for the dedicated Control Music permission, not the soundboard one', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]});
+		const asked = (h.gateway.checkPermission.mock.calls as unknown as Array<[{permission: bigint}]>).map(
+			(call) => call[0].permission,
+		);
+		expect(asked).toContain(Permissions.CONTROL_MUSIC);
+		expect(asked).not.toContain(Permissions.USE_SOUNDBOARD);
 	});
 
 	it('applies the per-user command rate limit', async () => {

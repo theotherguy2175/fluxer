@@ -114,6 +114,12 @@ const USE_SOUNDBOARD_PERMISSION_DESCRIPTION_DESCRIPTOR = msg({
 	comment:
 		'Permission description in the role/permission editor for the Use Soundboard permission. Covers triggering soundboard sounds in voice; it does not cover adding or managing the sounds themselves.',
 });
+const CONTROL_MUSIC_PERMISSION_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'Start, pause, skip and stop the shared music in a voice channel. Everyone in the call hears it; each listener sets their own volume.',
+	comment:
+		'Permission description in the role/permission editor for the Control Music permission. Covers controlling the shared music player in a voice channel; it does not cover uploading songs or connecting a music server.',
+});
 const MOVE_MEMBERS_PERMISSION_DESCRIPTION_DESCRIPTOR = msg({
 	message: 'Drag members between voice channels they can access, and disconnect them from voice.',
 	comment:
@@ -493,6 +499,10 @@ const USE_SOUNDBOARD_DESCRIPTOR = msg({
 	message: 'Use soundboard',
 	comment: 'Permission name: allows playing soundboard sounds in voice channels.',
 });
+const CONTROL_MUSIC_DESCRIPTOR = msg({
+	message: 'Control music',
+	comment: 'Permission name: allows controlling the shared music player in voice channels.',
+});
 const MUTE_MEMBERS_DESCRIPTOR = msg({
 	message: 'Mute members',
 	comment: 'Permission name: allows moderators to mute other voice participants.',
@@ -576,6 +586,7 @@ const PERMISSION_TITLE_DESCRIPTORS = new Map<bigint, MessageDescriptor>([
 	[Permissions.USE_VAD, USE_VOICE_ACTIVITY_DESCRIPTOR],
 	[Permissions.PRIORITY_SPEAKER, PRIORITY_SPEAKER_DESCRIPTOR],
 	[Permissions.USE_SOUNDBOARD, USE_SOUNDBOARD_DESCRIPTOR],
+	[Permissions.CONTROL_MUSIC, CONTROL_MUSIC_DESCRIPTOR],
 	[Permissions.SEND_POLLS, SEND_POLLS_DESCRIPTOR],
 	[Permissions.MUTE_MEMBERS, MUTE_MEMBERS_DESCRIPTOR],
 	[Permissions.DEAFEN_MEMBERS, DEAFEN_MEMBERS_DESCRIPTOR],
@@ -616,6 +627,7 @@ const PERMISSION_DESCRIPTION_DESCRIPTORS = new Map<bigint, MessageDescriptor>([
 	[Permissions.STREAM, STREAM_VIDEO_GUILD_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.USE_VAD, USE_VOICE_ACTIVITY_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.USE_SOUNDBOARD, USE_SOUNDBOARD_PERMISSION_DESCRIPTION_DESCRIPTOR],
+	[Permissions.CONTROL_MUSIC, CONTROL_MUSIC_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.SEND_POLLS, SEND_POLLS_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.PRIORITY_SPEAKER, PRIORITY_SPEAKER_GUILD_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.MUTE_MEMBERS, MUTE_MEMBERS_GUILD_PERMISSION_DESCRIPTION_DESCRIPTOR],
