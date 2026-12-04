@@ -57,6 +57,11 @@ function song(id: string, overrides: Partial<SubsonicSong> = {}): SubsonicSong {
 
 describe('GuildMusicService.resolveSources', () => {
 	let rows: Array<GuildMusicTrack>;
+	let playlistRows: Array<{
+		playlistId: bigint;
+		trackIds: Array<ReturnType<typeof createMusicTrackID>>;
+		version: number;
+	}> = [];
 	let navidromeEnabled: boolean;
 	let service: GuildMusicService;
 	const upsertTrack = vi.fn(async (next: GuildMusicTrack) => {
@@ -67,6 +72,7 @@ describe('GuildMusicService.resolveSources', () => {
 
 	beforeEach(() => {
 		rows = [];
+		playlistRows = [];
 		navidromeEnabled = true;
 		playlists.clear();
 		upsertTrack.mockClear();
@@ -85,6 +91,11 @@ describe('GuildMusicService.resolveSources', () => {
 				version: 1,
 			}),
 			upsertTrack,
+			listPlaylists: async () => playlistRows,
+			upsertPlaylist: vi.fn(async (playlist: (typeof playlistRows)[number]) => {
+				playlistRows = playlistRows.map((row) => (row.playlistId === playlist.playlistId ? playlist : row));
+			}),
+			upsertSettings: vi.fn(async () => undefined),
 			deleteTrack: vi.fn(async (_guild: unknown, id: bigint) => {
 				rows = rows.filter((row) => row.trackId !== id);
 			}),
@@ -193,5 +204,29 @@ describe('GuildMusicService.resolveSources', () => {
 		expect(await service.isNavidromeActiveForGuild(GUILD)).toBe(true);
 		navidromeEnabled = false;
 		expect(await service.isNavidromeActiveForGuild(GUILD)).toBe(false);
+	});
+
+	it('forgets Navidrome songs and playlist entries when the community points at a different server', async () => {
+		rows = [
+			track(1n, MUSIC_SOURCE_UPLOAD),
+			track(2n, MUSIC_SOURCE_SUBSONIC, 'old-song'),
+			track(3n, MUSIC_SOURCE_SUBSONIC_STREAM, 'old-queue'),
+		];
+		playlistRows = [{playlistId: 7n, trackIds: [createMusicTrackID(1n), createMusicTrackID(2n)], version: 1}];
+		await service.updateSettings({
+			userId: USER,
+			guildId: GUILD,
+			navidromeUrl: 'https://93.184.216.34',
+			navidromeUsername: 'fluxer',
+			navidromePassword: 'new-pw',
+		});
+		expect(rows.map((row) => row.trackId.toString())).toEqual(['1']);
+		expect(playlistRows[0]?.trackIds.map(String)).toEqual(['1']);
+	});
+
+	it('keeps the Navidrome songs when only the username or permission changes', async () => {
+		rows = [track(2n, MUSIC_SOURCE_SUBSONIC, 'old-song')];
+		await service.updateSettings({userId: USER, guildId: GUILD, navidromeAddPermission: 'manage_expressions'});
+		expect(rows).toHaveLength(1);
 	});
 });

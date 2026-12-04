@@ -50,10 +50,13 @@ export async function checkNavidromeUrl(raw: string): Promise<NavidromeUrlCheck>
 	const url = new URL(normalized);
 	try {
 		await policyFor(url).validate(url, {phase: 'initial', redirectCount: 0});
-		return 'ok';
 	} catch {
 		return 'blocked';
 	}
+	// Subsonic sends a replayable login token in every request URL, so plain http is only for hosts the
+	// instance admin has listed as private.
+	if (url.protocol === 'http:' && !privateHosts().has(url.hostname.toLowerCase())) return 'invalid';
+	return 'ok';
 }
 
 /**

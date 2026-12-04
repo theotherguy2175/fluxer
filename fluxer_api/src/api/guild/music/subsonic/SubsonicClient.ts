@@ -49,6 +49,26 @@ export class SubsonicError extends BadGatewayError {
 export class SubsonicAuthError extends SubsonicError {}
 
 const REQUEST_TIMEOUT_MS = 15_000;
+// Subsonic JSON answers are small; a server streaming more than this is broken or hostile.
+const MAX_JSON_BYTES = 4 * 1024 * 1024;
+
+async function readJsonLimited(response: Response): Promise<unknown> {
+	const reader = response.body?.getReader();
+	if (!reader) throw new SubsonicError('Navidrome sent a response that is not valid');
+	const chunks: Array<Uint8Array> = [];
+	let total = 0;
+	for (;;) {
+		const {done, value} = await reader.read();
+		if (done) break;
+		total += value.byteLength;
+		if (total > MAX_JSON_BYTES) {
+			await reader.cancel().catch(() => {});
+			throw new SubsonicError('Navidrome sent a response that is too large');
+		}
+		chunks.push(value);
+	}
+	return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
 const API_VERSION = '1.16.1';
 
 type RawRecord = Record<string, unknown>;
@@ -133,7 +153,7 @@ export class SubsonicClient {
 		if (!response.ok) throw new SubsonicError(`Navidrome responded ${response.status}`);
 		let body: {'subsonic-response'?: RawRecord};
 		try {
-			body = (await response.json()) as {'subsonic-response'?: RawRecord};
+			body = (await readJsonLimited(response)) as {'subsonic-response'?: RawRecord};
 		} catch {
 			throw new SubsonicError('Navidrome sent a response that is not valid');
 		}

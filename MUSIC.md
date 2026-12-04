@@ -326,3 +326,18 @@ unchanged, so saved ticks carry over.
 - When the server catches a stale session up (a track ended, the queue ran out) it now saves and broadcasts the change
   once. Before, the catch-up was only computed in memory, so the stored session kept its old start time and other
   listeners were not told. Verified live: a two-song queue advanced and finished by itself with a listener present.
+
+### Update: final review fixes
+
+- Changing or clearing a community's Navidrome server now removes its Navidrome songs and strips them from playlists
+  (their ids belong to the old server). Changing only the username or permission keeps them.
+- Plain http is only accepted for hosts listed in FLUXER_MUSIC_PRIVATE_HOSTS; public servers need https (Subsonic puts a
+  replayable login token in every request URL).
+- Cover and audio proxy: only raster image types are served, with nosniff and a sandbox CSP. Navidrome JSON answers are
+  capped at 4 MB. A wrong login while adding songs now surfaces instead of looking like "not found".
+- The client cache key covers the whole connection, so two simultaneous saves cannot leave an API instance on the old server.
+- CONTROL_MUSIC is protected from older clients the same way VIEW_CHANNEL_MEMBERS is (X-Fluxer-Features: control_music_permission).
+- Playlist ids containing a colon work; the Navidrome playlist list refreshes and clears on error.
+- The abandoned-session grace is now 5 minutes.
+- Not fixed: adding many Navidrome songs fetches them one at a time; settings saves are not locked against each other;
+  browse is rate limited per community, not per user.

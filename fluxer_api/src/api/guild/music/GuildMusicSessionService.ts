@@ -39,7 +39,7 @@ const LOCK_RETRY_MS = 50;
 const END_OF_TRACK_TOLERANCE_MS = 2500;
 // A listening client reports the end of every track within seconds. If a track ended this long ago and no
 // one reported it, nobody has been in the channel, so the session is abandoned rather than fast-forwarded.
-const ABANDONED_AFTER_MS = 3 * 60 * 1000;
+const ABANDONED_AFTER_MS = 5 * 60 * 1000;
 
 interface StoredSession {
 	channelId: string;

@@ -380,7 +380,7 @@ describe('GuildMusicSessionService', () => {
 
 	it('treats a session as abandoned when a track ended long ago and nobody reported it', async () => {
 		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2], repeat: 'all'});
-		h.advance(60_000 + 4 * 60_000);
+		h.advance(60_000 + 6 * 60_000);
 		const state = await h.service.getState(BOB, CHANNEL);
 		expect(state.status).toBe('stopped');
 		expect(state.position_ms).toBe(0);

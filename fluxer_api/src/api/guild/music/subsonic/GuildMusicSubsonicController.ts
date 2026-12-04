@@ -64,6 +64,12 @@ function serializePlaylist(playlist: SubsonicPlaylist, guildId: GuildRef) {
 	};
 }
 
+const RASTER_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
+
+function baseType(type: string): string {
+	return (type.split(';')[0] ?? '').trim();
+}
+
 function isAudioType(type: string): boolean {
 	return type.startsWith('audio/') || type === 'application/ogg' || type === 'application/octet-stream';
 }
@@ -292,7 +298,7 @@ export function GuildMusicSubsonicController(app: HonoApp) {
 		}
 		// Subsonic reports errors as JSON with HTTP 200; never pass that on as if it were audio or an image.
 		const type = (upstream.headers.get('content-type') ?? '').toLowerCase();
-		if (kind === 'stream' ? !isAudioType(type) : !type.startsWith('image/')) {
+		if (kind === 'stream' ? !isAudioType(type) : !RASTER_IMAGE_TYPES.has(baseType(type))) {
 			await discard();
 			return new Response('Bad gateway', {status: 502});
 		}
@@ -302,6 +308,10 @@ export function GuildMusicSubsonicController(app: HonoApp) {
 			if (value) headers.set(name, value);
 		}
 		headers.set('cache-control', 'private, max-age=3600');
+		// The bytes come from a community-controlled server and are served from our origin: never let a browser
+		// sniff or run them as a page.
+		headers.set('x-content-type-options', 'nosniff');
+		headers.set('content-security-policy', "sandbox; default-src 'none'");
 		return new Response(upstream.body, {status: upstream.status, headers});
 	};
 

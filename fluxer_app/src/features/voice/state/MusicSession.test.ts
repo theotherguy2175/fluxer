@@ -19,6 +19,10 @@ describe('sourceRefFromKey', () => {
 		expect(sourceRefFromKey('navidrome_playlist:')).toBeNull();
 		expect(sourceRefFromKey('radio')).toBeNull();
 	});
+
+	it('keeps playlist ids that contain a colon whole', () => {
+		expect(sourceRefFromKey('navidrome_playlist:pl:123')).toEqual({type: 'navidrome_playlist', id: 'pl:123'});
+	});
 });
 
 describe('MusicSession selected sources', () => {

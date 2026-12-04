@@ -295,7 +295,7 @@ export class GuildMusicService {
 		};
 	}
 
-	private readonly navidromeClients = new Map<string, {version: number; client: SubsonicClient}>();
+	private readonly navidromeClients = new Map<string, {key: string; client: SubsonicClient}>();
 
 	/** The community's own Navidrome connection, or null when it has not been set up (or cannot be decrypted). */
 	private navidromeClientFor(
@@ -304,13 +304,15 @@ export class GuildMusicService {
 	): SubsonicClient | null {
 		if (!settings.url || !settings.username) return null;
 		const key = guildId.toString();
+		// Keyed by the connection itself: two concurrent saves can end up with the same version number.
+		const connectionKey = `${settings.version}|${settings.url}|${settings.username}|${settings.passwordBlob}`;
 		const cached = this.navidromeClients.get(key);
-		if (cached && cached.version === settings.version) return cached.client;
+		if (cached && cached.key === connectionKey) return cached.client;
 		const password = decryptNavidromePassword(settings.passwordBlob);
 		if (!password) return null;
 		if (this.navidromeClients.size >= 500) this.navidromeClients.clear();
 		const client = new SubsonicClient({baseUrl: settings.url, username: settings.username, password});
-		this.navidromeClients.set(key, {version: settings.version, client});
+		this.navidromeClients.set(key, {key: connectionKey, client});
 		return client;
 	}
 
@@ -436,8 +438,26 @@ export class GuildMusicService {
 		};
 		await this.repository.upsertSettings(next);
 		this.navidromeClients.delete(guildId.toString());
+		// Song ids belong to one server: they mean nothing (or the wrong song) on another.
+		if (current.url !== null && url !== current.url) await this.purgeNavidromeTracks(guildId);
 		await this.dispatchLibraryUpdate(guildId);
 		return this.settingsView(await this.loadNavidromeSettings(guildId));
+	}
+
+	/** Removes every Navidrome-sourced track (and strips them from playlists) after the server changed. */
+	private async purgeNavidromeTracks(guildId: GuildID): Promise<void> {
+		const tracks = (await this.repository.listTracks(guildId)).filter((track) => isMusicSubsonicSource(track.source));
+		if (tracks.length === 0) return;
+		const ids = new Set(tracks.map((track) => track.trackId.toString()));
+		for (const track of tracks) await this.repository.deleteTrack(guildId, track.trackId);
+		for (const playlist of await this.repository.listPlaylists(guildId)) {
+			if (!playlist.trackIds.some((id) => ids.has(id.toString()))) continue;
+			await this.repository.upsertPlaylist({
+				...playlist,
+				trackIds: playlist.trackIds.filter((id) => !ids.has(id.toString())),
+				version: playlist.version + 1,
+			});
+		}
 	}
 
 	/**
@@ -588,7 +608,10 @@ export class GuildMusicService {
 				added.push(promoted);
 				continue;
 			}
-			const song = await client.getSong(songId).catch(() => null);
+			const song = await client.getSong(songId).catch((error) => {
+				if (error instanceof SubsonicAuthError) throw error;
+				return null;
+			});
 			const built = song ? this.trackFromSubsonicSong(guildId, userId, song, MUSIC_SOURCE_SUBSONIC, limits) : null;
 			if (!built || 'reason' in built) {
 				skipped.push({song_id: songId, reason: built ? built.reason : 'not_found'});

@@ -58,8 +58,9 @@ describe('Navidrome address rules', () => {
 		expect(await checkNavidromeUrl('ftp://example.com')).toBe('invalid');
 	});
 
-	it('accepts a public address', async () => {
+	it('accepts a public https address but refuses plain http to a public host', async () => {
 		expect(await checkNavidromeUrl('https://93.184.216.34')).toBe('ok');
+		expect(await checkNavidromeUrl('http://93.184.216.34')).toBe('invalid');
 	});
 
 	it('lets the instance admin allow specific private hosts, and only those', async () => {
@@ -113,5 +114,21 @@ describe('SubsonicClient.ping and login errors', () => {
 		await expect(new SubsonicClient(config, other as unknown as typeof fetch).ping()).rejects.not.toBeInstanceOf(
 			SubsonicAuthError,
 		);
+	});
+
+	it('refuses an oversized response instead of buffering it', async () => {
+		const huge = new Response(
+			new ReadableStream({
+				start(controller) {
+					controller.enqueue(new Uint8Array(3 * 1024 * 1024));
+					controller.enqueue(new Uint8Array(3 * 1024 * 1024));
+					controller.close();
+				},
+			}),
+		);
+		const fetchMock = vi.fn(async () => huge);
+		await expect(new SubsonicClient(config, fetchMock as unknown as typeof fetch).ping()).rejects.toMatchObject({
+			status: 502,
+		});
 	});
 });

@@ -249,11 +249,14 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 			.then((result) => {
 				if (!cancelled) setNavidromePlaylists(result.playlists);
 			})
-			.catch((reason) => logger.debug('Could not load Navidrome playlists', {reason}));
+			.catch((reason) => {
+				logger.debug('Could not load Navidrome playlists', {reason});
+				if (!cancelled) setNavidromePlaylists([]);
+			});
 		return () => {
 			cancelled = true;
 		};
-	}, [guildId, canUseNavidrome]);
+	}, [guildId, canUseNavidrome, libraryVersion]);
 
 	useEffect(() => {
 		let cancelled = false;

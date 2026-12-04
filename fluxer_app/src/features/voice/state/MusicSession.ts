@@ -66,7 +66,9 @@ function loadCollapsedGroups(): Record<string, boolean> {
  * `navidrome_playlist:<id>`. This turns a key into the request shape the server takes.
  */
 export function sourceRefFromKey(key: string): {type: MusicSourceType; id?: string} | null {
-	const [type, id] = key.split(':');
+	const separator = key.indexOf(':');
+	const type = separator === -1 ? key : key.slice(0, separator);
+	const id = separator === -1 ? '' : key.slice(separator + 1);
 	if (type === 'library' || type === 'navidrome_library') return {type};
 	if ((type === 'playlist' || type === 'navidrome_playlist') && id) return {type, id};
 	return null;
