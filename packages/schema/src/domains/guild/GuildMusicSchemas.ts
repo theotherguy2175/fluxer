@@ -6,6 +6,7 @@ import {
 	MUSIC_MAX_PLAYLIST_TRACKS,
 	MUSIC_MAX_QUEUE_LENGTH,
 	MUSIC_NAVIDROME_ADD_PERMISSIONS,
+	MUSIC_SOURCE_TYPES,
 	MUSIC_NAME_MAX_LENGTH,
 	MUSIC_PLAYLIST_NAME_MAX_LENGTH,
 	MUSIC_REPEAT_MODES,
@@ -132,18 +133,39 @@ export const MusicStateResponse = z.object({
 
 export type MusicStateResponse = z.infer<typeof MusicStateResponse>;
 
+export const MusicSourceRef = z
+	.object({
+		type: z.enum(MUSIC_SOURCE_TYPES),
+		id: z.string().min(1).max(64).optional().describe('Playlist ID, for the playlist source types'),
+	})
+	.refine((value) => (value.type === 'playlist' || value.type === 'navidrome_playlist' ? value.id != null : true), {
+		message: 'A playlist source needs an id',
+		path: ['id'],
+	});
+
+export type MusicSourceRef = z.infer<typeof MusicSourceRef>;
+
 export const MusicPlayRequest = z
 	.object({
 		playlist_id: SnowflakeType.optional().describe('Play every track of this playlist'),
 		track_ids: z.array(SnowflakeType).min(1).max(MUSIC_MAX_QUEUE_LENGTH).optional().describe('Explicit queue'),
+		sources: z
+			.array(MusicSourceRef)
+			.min(1)
+			.max(20)
+			.optional()
+			.describe('Build the queue from one or more sources (community library, playlists, Navidrome)'),
 		start_index: z.number().int().min(0).optional(),
 		shuffle: z.boolean().optional(),
 		repeat: z.enum(MusicRepeatModeValues).optional(),
 	})
-	.refine((value) => (value.playlist_id != null) !== (value.track_ids != null), {
-		message: 'Provide exactly one of playlist_id or track_ids',
-		path: ['playlist_id'],
-	});
+	.refine(
+		(value) => [value.playlist_id, value.track_ids, value.sources].filter((entry) => entry != null).length === 1,
+		{
+			message: 'Provide exactly one of playlist_id, track_ids or sources',
+			path: ['playlist_id'],
+		},
+	);
 
 export type MusicPlayRequest = z.infer<typeof MusicPlayRequest>;
 
@@ -275,3 +297,6 @@ export type SubsonicAlbumListResponse = z.infer<typeof SubsonicAlbumListResponse
 export type SubsonicAlbumDetailResponse = z.infer<typeof SubsonicAlbumDetailResponse>;
 export type SubsonicAddTracksResponse = z.infer<typeof SubsonicAddTracksResponse>;
 export type SubsonicStatusResponse = z.infer<typeof SubsonicStatusResponse>;
+
+export type SubsonicPlaylist = z.infer<typeof SubsonicPlaylistResponse>;
+export type SubsonicPlaylistListResponse = z.infer<typeof SubsonicPlaylistListResponse>;

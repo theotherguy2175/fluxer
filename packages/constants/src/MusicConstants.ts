@@ -3,6 +3,19 @@
 export const MUSIC_TRACK_PATH_PREFIX = 'music-tracks';
 export const MUSIC_SOURCE_UPLOAD = 'upload';
 export const MUSIC_SOURCE_SUBSONIC = 'subsonic';
+// A Navidrome song that was materialised only so it could be queued ("play this Navidrome playlist").
+// It never shows in the community library and does not count against the library limit.
+export const MUSIC_SOURCE_SUBSONIC_STREAM = 'subsonic_stream';
+
+export function isMusicSubsonicSource(source: string): boolean {
+	return source === MUSIC_SOURCE_SUBSONIC || source === MUSIC_SOURCE_SUBSONIC_STREAM;
+}
+
+// What a play request can draw its queue from.
+export const MUSIC_SOURCE_TYPES = ['library', 'playlist', 'navidrome_library', 'navidrome_playlist'] as const;
+export type MusicSourceType = (typeof MUSIC_SOURCE_TYPES)[number];
+// "Play the whole Navidrome library" queues a random sample, not every song.
+export const MUSIC_NAVIDROME_RANDOM_SAMPLE = 100;
 // 30 MB: about 12 minutes of 320 kbps MP3, or ~3 minutes of 16-bit stereo WAV.
 // Uploads travel base64 in JSON like soundboard clips and avatars.
 export const MUSIC_MAX_BYTES = 30 * 1024 * 1024;

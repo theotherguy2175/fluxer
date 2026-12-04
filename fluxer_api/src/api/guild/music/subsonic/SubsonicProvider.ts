@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {MUSIC_SOURCE_SUBSONIC} from '@fluxer/constants/src/MusicConstants';
+import {isMusicSubsonicSource} from '@fluxer/constants/src/MusicConstants';
 import {FeatureTemporarilyDisabledError} from '@fluxer/errors/src/domains/core/FeatureTemporarilyDisabledError';
 import type {GuildID} from '../../../BrandedTypes';
 import {Config} from '../../../Config';
@@ -16,6 +16,11 @@ export function getSubsonicClient(): SubsonicClient | null {
 	const config = loadSubsonicConfig();
 	cachedClient = config ? new SubsonicClient(config) : null;
 	return cachedClient;
+}
+
+/** Forgets the cached client so the next lookup re-reads the environment. For tests. */
+export function resetSubsonicClientCache(): void {
+	cachedClient = undefined;
 }
 
 /** Whether Navidrome can be used from this guild (configured and the guild is allowed). */
@@ -39,6 +44,6 @@ export function subsonicCoverUrl(coverArtId: string | null): string | null {
 
 /** Cover art for a stored track; only Navidrome tracks have any (a song id works as a cover id). */
 export function musicTrackCoverUrl(track: GuildMusicTrack): string | null {
-	if (track.source !== MUSIC_SOURCE_SUBSONIC) return null;
+	if (!isMusicSubsonicSource(track.source)) return null;
 	return subsonicCoverUrl(track.sourceRef ?? track.hash);
 }

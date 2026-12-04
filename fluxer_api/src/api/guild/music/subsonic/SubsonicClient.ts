@@ -179,6 +179,12 @@ export class SubsonicClient {
 		return {playlist: mapPlaylist(raw), songs: (raw.entry ?? []).map(mapSong)};
 	}
 
+	async randomSongs(size: number): Promise<Array<SubsonicSong>> {
+		const payload = await this.call('getRandomSongs', {size});
+		const list = (payload['randomSongs'] ?? {}) as {song?: Array<RawRecord>};
+		return (list.song ?? []).map(mapSong);
+	}
+
 	async getSong(id: string): Promise<SubsonicSong> {
 		const payload = await this.call('getSong', {id});
 		return mapSong((payload['song'] ?? {}) as RawRecord);

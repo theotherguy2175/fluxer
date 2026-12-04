@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {MUSIC_DEFAULT_VOLUME_PERCENT} from '@fluxer/constants/src/MusicConstants';
+import {MUSIC_DEFAULT_VOLUME_PERCENT, type MusicSourceType} from '@fluxer/constants/src/MusicConstants';
 import type {MusicStateResponse} from '@fluxer/schema/src/domains/guild/GuildMusicSchemas';
 import {makeAutoObservable} from 'mobx';
 
 const VOLUME_STORAGE_KEY = 'fluxer:music:volume';
 const MUTED_STORAGE_KEY = 'fluxer:music:muted';
+const SOURCES_STORAGE_KEY = 'fluxer:music:sources';
+const DEFAULT_SOURCE_KEYS = ['library'];
 
 function readStorage(key: string): string | null {
 	try {
@@ -32,12 +34,38 @@ function loadVolume(): number {
 	return clampPercent(Number(raw));
 }
 
+function loadSelectedSources(): Record<string, Array<string>> {
+	try {
+		const parsed: unknown = JSON.parse(readStorage(SOURCES_STORAGE_KEY) ?? '{}');
+		if (!parsed || typeof parsed !== 'object') return {};
+		const result: Record<string, Array<string>> = {};
+		for (const [guildId, keys] of Object.entries(parsed)) {
+			if (Array.isArray(keys)) result[guildId] = keys.filter((key): key is string => typeof key === 'string');
+		}
+		return result;
+	} catch {
+		return {};
+	}
+}
+
+/**
+ * A source is identified by a key: `library`, `playlist:<id>`, `navidrome_library` or
+ * `navidrome_playlist:<id>`. This turns a key into the request shape the server takes.
+ */
+export function sourceRefFromKey(key: string): {type: MusicSourceType; id?: string} | null {
+	const [type, id] = key.split(':');
+	if (type === 'library' || type === 'navidrome_library') return {type};
+	if ((type === 'playlist' || type === 'navidrome_playlist') && id) return {type, id};
+	return null;
+}
+
 class MusicSession {
 	state: MusicStateResponse | null = null;
 	volumePercent = loadVolume();
 	muted = readStorage(MUTED_STORAGE_KEY) === '1';
 	needsInteraction = false;
 	libraryVersions: Record<string, number> = {};
+	selectedSourceKeys: Record<string, Array<string>> = loadSelectedSources();
 
 	constructor() {
 		makeAutoObservable(this, {}, {autoBind: true});
@@ -67,6 +95,17 @@ class MusicSession {
 
 	setNeedsInteraction(value: boolean): void {
 		this.needsInteraction = value;
+	}
+
+	selectedSources(guildId: string): Array<string> {
+		return this.selectedSourceKeys[guildId] ?? DEFAULT_SOURCE_KEYS;
+	}
+
+	toggleSource(guildId: string, key: string): void {
+		const current = this.selectedSources(guildId);
+		const next = current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key];
+		this.selectedSourceKeys = {...this.selectedSourceKeys, [guildId]: next};
+		writeStorage(SOURCES_STORAGE_KEY, JSON.stringify(this.selectedSourceKeys));
 	}
 
 	bumpLibrary(guildId: string): void {

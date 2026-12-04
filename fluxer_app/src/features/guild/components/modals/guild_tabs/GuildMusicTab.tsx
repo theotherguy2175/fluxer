@@ -48,8 +48,9 @@ const ADD_CREATE_EXPRESSIONS_DESCRIPTOR = msg({
 	comment: 'Option for who may add songs from Navidrome: members with the Create Expressions permission.',
 });
 const WHO_CAN_ADD_DESCRIPTOR = msg({
-	message: 'Who can add songs from Navidrome',
-	comment: 'Label of the setting that picks who may add songs from the Navidrome server to the community library.',
+	message: 'Who can use Navidrome',
+	comment:
+		'Label of the setting that picks who may browse, add and play songs from the Navidrome server in this community.',
 });
 
 interface Draft {
@@ -177,7 +178,12 @@ const GuildMusicTab: React.FC<{guildId: string}> = observer(function GuildMusicT
 					onChange={(value) => setDraft((current) => (current ? {...current, enabled: value} : current))}
 					disabled={readOnly}
 					label={<Trans>Enable Navidrome in this community</Trans>}
-					description={<Trans>Adds a Navidrome browser to the music menu in voice channels.</Trans>}
+					description={
+						<Trans>
+							Adds Navidrome to the music menu in voice channels: browse and add songs, and play its playlists or a
+							random mix.
+						</Trans>
+					}
 					data-flx="guild.guild-tabs.guild-music-tab.enabled-switch"
 				/>
 				<Combobox<MusicNavidromeAddPermission>

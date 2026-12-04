@@ -195,3 +195,30 @@ Songs can be added to a guild library straight from a Navidrome (Subsonic API) s
 - **Known limits**: only mp3/ogg/m4a/wav/flac songs can be added (others are reported as skipped); Subsonic
   playlists can be browsed through the API but have no UI yet; the guild allowlist is an env var until the
   per-guild settings tab exists; one shared service account means every enabled guild sees the whole library.
+
+## Sources, settings, seek and volume (2026-12-04, later)
+
+- **Sources and Play**: the Music popover now has a *Sources* list with tick boxes (Community library, community
+  playlists, and, when Navidrome is on, a Navidrome random mix and each Navidrome playlist) and one *Play / Shuffle*
+  block that acts on everything ticked. The ticked set is remembered per community in `localStorage`. *Library*
+  opens the song list (add, delete, click to play from a song); *Navidrome* opens the browser for hand-picking songs.
+- **Server side**: `POST /voice/channels/:id/music/play` accepts `sources: [{type, id?}]` with
+  `type` in `library | playlist | navidrome_library | navidrome_playlist`. `GuildMusicService.resolveSources`
+  turns them into one ordered, de-duplicated queue (capped at 500). The Navidrome mix is a random sample of 100
+  songs (`getRandomSongs`), never the whole library.
+- **Queue-only rows**: Navidrome songs that are only played (not hand-added) get a hidden track row with
+  `source='subsonic_stream'`, so the existing session machinery can queue them by id. They never appear in the
+  library, never count toward the library limit, and are reused if the song is later added by hand (it is promoted
+  to `source='subsonic'`). There is at most one row per Navidrome song per community.
+- **Community settings**: `guild_music_settings` (`navidrome_enabled`, `navidrome_add_permission`) behind
+  `GET/PATCH /guilds/:id/music-settings` (Manage Community). The settings live in a *Music* tab under *Integrations*.
+  The env allowlist `FLUXER_NAVIDROME_GUILDS` now means "may enable"; the community's own switch decides
+  whether it is on (default off). `navidrome_add_permission` (`manage_guild` default, `manage_expressions`,
+  `create_expressions`) gates browsing, adding **and** playing from Navidrome.
+- **Seek**: the progress bar is now a slider. Dragging previews live and commits one seek on release; keyboard steps
+  are debounced (350 ms) so holding an arrow sends a single request.
+- **Volume**: the slider maps through `gain = (percent / 100) ^ 1.5`, so 100% is 0 dB, 50% about -9 dB, 10% -30 dB,
+  1% exactly -60 dB and 0% silent (the old linear mapping put 1% at only -40 dB, which sounded barely different).
+- **Verified**: 9 + 7 + 10 server tests and 12 client tests added; real-browser runs for the seek slider (keyboard and
+  click), the volume curve (measured `audio.volume` -30 dB at 10%, -60 dB at 1%), the settings tab (toggle saves),
+  and the sources menu (Navidrome mix shuffle, library play, both together).

@@ -16,6 +16,7 @@ import type {
 	SubsonicAddTracksResponse,
 	SubsonicAlbumDetailResponse,
 	SubsonicAlbumListResponse,
+	SubsonicPlaylistListResponse,
 	SubsonicSearchResponse,
 	SubsonicStatusResponse,
 } from '@fluxer/schema/src/domains/guild/GuildMusicSchemas';
@@ -114,6 +115,13 @@ export async function updateSettings(
 	return response.body;
 }
 
+export async function navidromePlaylists(guildId: string): Promise<SubsonicPlaylistListResponse> {
+	const response = await http.get<SubsonicPlaylistListResponse>(
+		`${Endpoints.GUILD_MUSIC_NAVIDROME(guildId)}/playlists`,
+	);
+	return response.body;
+}
+
 export async function navidromeSearch(guildId: string, query: string): Promise<SubsonicSearchResponse> {
 	const response = await http.get<SubsonicSearchResponse>(`${Endpoints.GUILD_MUSIC_NAVIDROME(guildId)}/search`, {
 		query: {q: query},
@@ -158,6 +166,7 @@ export async function getState(channelId: string): Promise<MusicStateResponse> {
 export interface PlayOptions {
 	playlistId?: string;
 	trackIds?: ReadonlyArray<string>;
+	sources?: ReadonlyArray<{type: string; id?: string}>;
 	startIndex?: number;
 	shuffle?: boolean;
 	repeat?: 'off' | 'all' | 'one';
@@ -168,6 +177,7 @@ export async function play(channelId: string, options: PlayOptions): Promise<Mus
 		body: {
 			playlist_id: options.playlistId,
 			track_ids: options.trackIds,
+			sources: options.sources,
 			start_index: options.startIndex,
 			shuffle: options.shuffle,
 			repeat: options.repeat,

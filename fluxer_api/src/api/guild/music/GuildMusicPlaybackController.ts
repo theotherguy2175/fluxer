@@ -67,6 +67,7 @@ export function GuildMusicPlaybackController(app: HonoApp) {
 				channelId,
 				playlistId: body.playlist_id != null ? createMusicPlaylistID(body.playlist_id) : undefined,
 				trackIds: body.track_ids?.map((id) => createMusicTrackID(id)),
+				sources: body.sources,
 				startIndex: body.start_index,
 				shuffle: body.shuffle,
 				repeat: body.repeat,

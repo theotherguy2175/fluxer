@@ -7,6 +7,7 @@ import {
 	MUSIC_SESSION_TTL_SECONDS,
 	type MusicPlaybackStatus,
 	type MusicRepeatMode,
+	type MusicSourceType,
 } from '@fluxer/constants/src/MusicConstants';
 import {ValidationErrorCodes} from '@fluxer/constants/src/ValidationErrorCodes';
 import {UnknownChannelError} from '@fluxer/errors/src/domains/channel/UnknownChannelError';
@@ -81,6 +82,7 @@ interface PlayParams {
 	channelId: ChannelID;
 	playlistId?: MusicPlaylistID;
 	trackIds?: Array<MusicTrackID>;
+	sources?: Array<{type: MusicSourceType; id?: string | undefined}>;
 	startIndex?: number;
 	shuffle?: boolean;
 	repeat?: MusicRepeatMode;
@@ -373,6 +375,8 @@ export class GuildMusicSessionService {
 					throw InputValidationError.fromCode('playlist_id', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
 				}
 				ids = playlist.trackIds;
+			} else if (params.sources) {
+				ids = await this.musicService.resolveSources(userId, guildId, params.sources);
 			} else if (params.trackIds) {
 				ids = params.trackIds;
 			}

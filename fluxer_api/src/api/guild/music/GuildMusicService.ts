@@ -7,14 +7,19 @@ import {
 	MUSIC_DEFAULT_MAX_DURATION_MS,
 	MUSIC_DEFAULT_MAX_TRACKS,
 	MUSIC_MAX_BYTES,
+	MUSIC_MAX_QUEUE_LENGTH,
 	MUSIC_MAX_PLAYLISTS,
 	MUSIC_MIN_DURATION_MS,
 	MUSIC_NAME_MAX_LENGTH,
+	isMusicSubsonicSource,
+	MUSIC_NAVIDROME_RANDOM_SAMPLE,
 	MUSIC_SOURCE_SUBSONIC,
+	MUSIC_SOURCE_SUBSONIC_STREAM,
 	MUSIC_SOURCE_UPLOAD,
 	MUSIC_TRACK_EXT_TO_MIME,
 	MUSIC_TRACK_PATH_PREFIX,
 	type MusicNavidromeAddPermission,
+	type MusicSourceType,
 	type MusicTrackExtension,
 	normalizeNavidromeAddPermission,
 	musicTrackExtensionFromFormat,
@@ -47,6 +52,7 @@ import {GuildMusicTrack} from '../../models/GuildMusicTrack';
 import {getCachedUserPartialResponses} from '../../user/UserCacheHelpers';
 import {requirePermission} from '../../utils/PermissionUtils';
 import type {GuildMusicPlaylist, GuildMusicRepository} from './GuildMusicRepository';
+import type {SubsonicSong} from './subsonic/SubsonicClient';
 import {createMusicStreamToken} from './subsonic/MusicStreamToken';
 import {isSubsonicAvailableFor, requireSubsonicClient} from './subsonic/SubsonicProvider';
 
@@ -117,7 +123,7 @@ export class GuildMusicService {
 	}
 
 	cdnUrlFor(track: GuildMusicTrack): string {
-		if (track.source === MUSIC_SOURCE_SUBSONIC) {
+		if (isMusicSubsonicSource(track.source)) {
 			const token = createMusicStreamToken(Config.mediaProxy.secretKey, 'stream', track.sourceRef ?? track.hash);
 			return `${Config.endpoints.apiPublic}/music/stream/${token}`;
 		}
@@ -142,10 +148,11 @@ export class GuildMusicService {
 		requestCache: RequestCache,
 	): Promise<{tracks: Array<MusicTrackEntry>; playlists: Array<GuildMusicPlaylist>; limits: MusicLimits}> {
 		await this.gatewayService.getGuildData({guildId, userId});
-		const [tracks, playlists] = await Promise.all([
+		const [allTracks, playlists] = await Promise.all([
 			this.repository.listTracks(guildId),
 			this.repository.listPlaylists(guildId),
 		]);
+		const tracks = this.libraryTracks(allTracks);
 		const users = await this.resolveUsers(tracks, requestCache);
 		return {
 			tracks: tracks.map((track) => ({track, url: this.cdnUrlFor(track), user: users.get(track.creatorId) ?? null})),
@@ -170,7 +177,7 @@ export class GuildMusicService {
 		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.CREATE_EXPRESSIONS});
 		const name = this.normalizeText(params.name, 'name');
 		const artist = params.artist == null ? null : this.normalizeText(params.artist, 'artist');
-		const [existing] = await Promise.all([this.repository.listTracks(guildId)]);
+		const existing = this.libraryTracks(await this.repository.listTracks(guildId));
 		const limits = this.getLimits();
 		if (existing.length >= limits.maxTracks) {
 			throw InputValidationError.fromCode('audio', ValidationErrorCodes.SOUNDBOARD_SOUND_QUOTA_REACHED, {
@@ -340,15 +347,13 @@ export class GuildMusicService {
 		return this.getSettings(userId, guildId);
 	}
 
-	/**
-	 * Adds Navidrome songs to the guild library by reference. Nothing is copied: the track row
-	 * stores the song id and the audio is proxied from Navidrome when played.
-	 */
-	async addSubsonicTracks(
-		params: {userId: UserID; guildId: GuildID; songIds: ReadonlyArray<string>},
-		requestCache: RequestCache,
-	): Promise<{added: Array<MusicTrackEntry>; skipped: Array<{song_id: string; reason: string}>}> {
-		const {userId, guildId} = params;
+	/** Tracks a member can see and that count toward the library limit (queue-only Navidrome rows are hidden). */
+	private libraryTracks(tracks: ReadonlyArray<GuildMusicTrack>): Array<GuildMusicTrack> {
+		return tracks.filter((track) => track.source !== MUSIC_SOURCE_SUBSONIC_STREAM);
+	}
+
+	/** Navidrome must be on for the guild and the user must hold the community's chosen permission. */
+	private async assertNavidromeUse(userId: UserID, guildId: GuildID) {
 		this.assertEnabled();
 		const client = requireSubsonicClient(guildId);
 		const settings = await this.loadNavidromeSettings(guildId);
@@ -360,37 +365,24 @@ export class GuildMusicService {
 			userId,
 			permission: this.navidromeAddPermissionFlag(settings.addPermission),
 		});
-		const existing = await this.repository.listTracks(guildId);
-		const limits = this.getLimits();
-		const alreadyAdded = new Set(
-			existing.filter((track) => track.source === MUSIC_SOURCE_SUBSONIC).map((track) => track.sourceRef),
-		);
-		const added: Array<GuildMusicTrack> = [];
-		const skipped: Array<{song_id: string; reason: string}> = [];
-		for (const songId of new Set(params.songIds)) {
-			if (alreadyAdded.has(songId)) {
-				skipped.push({song_id: songId, reason: 'already_added'});
-				continue;
-			}
-			if (existing.length + added.length >= limits.maxTracks) {
-				skipped.push({song_id: songId, reason: 'library_full'});
-				continue;
-			}
-			const song = await client.getSong(songId).catch(() => null);
-			if (!song || !song.id) {
-				skipped.push({song_id: songId, reason: 'not_found'});
-				continue;
-			}
-			const extension = musicTrackExtensionFromFormat(song.suffix) ?? musicTrackExtensionFromMime(song.contentType);
-			if (!extension) {
-				skipped.push({song_id: songId, reason: 'unsupported_format'});
-				continue;
-			}
-			if (song.durationMs < MUSIC_MIN_DURATION_MS || song.durationMs > limits.maxTrackDurationMs) {
-				skipped.push({song_id: songId, reason: 'duration_out_of_range'});
-				continue;
-			}
-			const track = new GuildMusicTrack({
+		return client;
+	}
+
+	private trackFromSubsonicSong(
+		guildId: GuildID,
+		userId: UserID,
+		song: SubsonicSong,
+		source: string,
+		limits: MusicLimits,
+	): {track: GuildMusicTrack} | {reason: string} {
+		if (!song.id) return {reason: 'not_found'};
+		const extension = musicTrackExtensionFromFormat(song.suffix) ?? musicTrackExtensionFromMime(song.contentType);
+		if (!extension) return {reason: 'unsupported_format'};
+		if (song.durationMs < MUSIC_MIN_DURATION_MS || song.durationMs > limits.maxTrackDurationMs) {
+			return {reason: 'duration_out_of_range'};
+		}
+		return {
+			track: new GuildMusicTrack({
 				guild_id: guildId,
 				track_id: createMusicTrackID(generateSnowflake()),
 				name: this.normalizeText(song.title, 'name').slice(0, MUSIC_NAME_MAX_LENGTH),
@@ -401,13 +393,64 @@ export class GuildMusicService {
 				content_type: MUSIC_TRACK_EXT_TO_MIME[extension],
 				duration_ms: song.durationMs,
 				size_bytes: song.sizeBytes,
-				source: MUSIC_SOURCE_SUBSONIC,
+				source,
 				source_ref: song.id,
 				created_at: new Date(),
 				version: 1,
-			});
-			await this.repository.upsertTrack(track);
-			added.push(track);
+			}),
+		};
+	}
+
+	/**
+	 * Adds Navidrome songs to the guild library by reference. Nothing is copied: the track row
+	 * stores the song id and the audio is proxied from Navidrome when played.
+	 */
+	async addSubsonicTracks(
+		params: {userId: UserID; guildId: GuildID; songIds: ReadonlyArray<string>},
+		requestCache: RequestCache,
+	): Promise<{added: Array<MusicTrackEntry>; skipped: Array<{song_id: string; reason: string}>}> {
+		const {userId, guildId} = params;
+		const client = await this.assertNavidromeUse(userId, guildId);
+		const all = await this.repository.listTracks(guildId);
+		const visibleCount = this.libraryTracks(all).length;
+		const limits = this.getLimits();
+		const bySongId = new Map(
+			all
+				.filter((track) => isMusicSubsonicSource(track.source) && track.sourceRef)
+				.map((track) => [track.sourceRef, track]),
+		);
+		const added: Array<GuildMusicTrack> = [];
+		const skipped: Array<{song_id: string; reason: string}> = [];
+		for (const songId of new Set(params.songIds)) {
+			const known = bySongId.get(songId);
+			if (known && known.source === MUSIC_SOURCE_SUBSONIC) {
+				skipped.push({song_id: songId, reason: 'already_added'});
+				continue;
+			}
+			if (visibleCount + added.length >= limits.maxTracks) {
+				skipped.push({song_id: songId, reason: 'library_full'});
+				continue;
+			}
+			if (known) {
+				// Already materialised for playback: promote it into the visible library.
+				const promoted = new GuildMusicTrack({
+					...known.toRow(),
+					source: MUSIC_SOURCE_SUBSONIC,
+					creator_id: userId,
+					version: known.version + 1,
+				});
+				await this.repository.upsertTrack(promoted);
+				added.push(promoted);
+				continue;
+			}
+			const song = await client.getSong(songId).catch(() => null);
+			const built = song ? this.trackFromSubsonicSong(guildId, userId, song, MUSIC_SOURCE_SUBSONIC, limits) : null;
+			if (!built || 'reason' in built) {
+				skipped.push({song_id: songId, reason: built ? built.reason : 'not_found'});
+				continue;
+			}
+			await this.repository.upsertTrack(built.track);
+			added.push(built.track);
 		}
 		if (added.length > 0) await this.dispatchLibraryUpdate(guildId);
 		const users = await this.resolveUsers(added, requestCache);
@@ -415,6 +458,77 @@ export class GuildMusicService {
 			added: added.map((track) => ({track, url: this.cdnUrlFor(track), user: users.get(track.creatorId) ?? null})),
 			skipped,
 		};
+	}
+
+	/** Makes sure every playable Navidrome song has a track row so the session can queue it by id. */
+	private async ensureQueueTracks(
+		guildId: GuildID,
+		userId: UserID,
+		songs: ReadonlyArray<SubsonicSong>,
+	): Promise<Array<GuildMusicTrack>> {
+		const bySongId = new Map(
+			(await this.repository.listTracks(guildId))
+				.filter((track) => isMusicSubsonicSource(track.source) && track.sourceRef)
+				.map((track) => [track.sourceRef, track]),
+		);
+		const limits = this.getLimits();
+		const out: Array<GuildMusicTrack> = [];
+		for (const song of songs) {
+			const known = bySongId.get(song.id);
+			if (known) {
+				out.push(known);
+				continue;
+			}
+			const built = this.trackFromSubsonicSong(guildId, userId, song, MUSIC_SOURCE_SUBSONIC_STREAM, limits);
+			if ('reason' in built) continue;
+			await this.repository.upsertTrack(built.track);
+			bySongId.set(song.id, built.track);
+			out.push(built.track);
+		}
+		return out;
+	}
+
+	/**
+	 * Turns the sources a member ticked (community library, playlists, Navidrome) into one ordered,
+	 * de-duplicated list of track ids for the queue.
+	 */
+	async resolveSources(
+		userId: UserID,
+		guildId: GuildID,
+		sources: ReadonlyArray<{type: MusicSourceType; id?: string | undefined}>,
+	): Promise<Array<MusicTrackID>> {
+		const ids: Array<MusicTrackID> = [];
+		const seen = new Set<string>();
+		const push = (id: MusicTrackID) => {
+			const key = id.toString();
+			if (seen.has(key) || ids.length >= MUSIC_MAX_QUEUE_LENGTH) return;
+			seen.add(key);
+			ids.push(id);
+		};
+		for (const source of sources) {
+			if (source.type === 'library') {
+				for (const track of this.libraryTracks(await this.repository.listTracks(guildId))) push(track.trackId);
+			} else if (source.type === 'playlist') {
+				if (!source.id || !/^\d+$/.test(source.id)) {
+					throw InputValidationError.fromCode('sources', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
+				}
+				const playlist = await this.repository.getPlaylist(guildId, createMusicPlaylistID(BigInt(source.id)));
+				if (!playlist) {
+					throw InputValidationError.fromCode('sources', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
+				}
+				for (const trackId of playlist.trackIds) push(trackId);
+			} else {
+				const client = await this.assertNavidromeUse(userId, guildId);
+				const songs =
+					source.type === 'navidrome_library'
+						? await client.randomSongs(MUSIC_NAVIDROME_RANDOM_SAMPLE)
+						: source.id
+							? (await client.getPlaylist(source.id)).songs.slice(0, MUSIC_MAX_QUEUE_LENGTH)
+							: [];
+				for (const track of await this.ensureQueueTracks(guildId, userId, songs)) push(track.trackId);
+			}
+		}
+		return ids;
 	}
 
 	async update(params: UpdateMusicTrackParams, requestCache: RequestCache): Promise<MusicTrackEntry> {
