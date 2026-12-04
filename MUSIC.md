@@ -169,3 +169,29 @@ Known gaps and deliberate shortcuts (all small, none blocking):
 - **Dev-env**: local LiveKit has no webhook, so a voice state is only confirmed if the test script posts a
   signed `participant_joined`. The e2e and browser scripts live outside the repo in WSL `~/lk-test`.
 
+
+## Navidrome source (2026-12-04)
+
+Songs can be added to a guild library straight from a Navidrome (Subsonic API) server. Tracks are stored
+**by reference** (`source='subsonic'`, `source_ref=<song id>`); nothing is copied into object storage.
+
+- **Config** (environment of the API process, no master-config change): `FLUXER_NAVIDROME_URL`,
+  `FLUXER_NAVIDROME_USER`, `FLUXER_NAVIDROME_PASSWORD`, and `FLUXER_NAVIDROME_GUILDS` (comma-separated guild
+  IDs, or `*`). The allowlist defaults to empty, so a configured server is visible to no guild until listed.
+  Use a dedicated non-admin Navidrome account.
+- **Auth to Navidrome**: salted-token scheme (`t = md5(password + salt)`), the password never appears in a URL.
+- **Browse/add API** (`fluxer_api/src/api/guild/music/subsonic/`): `GET /guilds/:id/music/navidrome` (status),
+  `.../search?q=`, `.../albums?offset=&size=`, `.../albums/:id`, `.../playlists[/:id]`, and
+  `POST /guilds/:id/music-tracks/navidrome {song_ids}`. Membership is checked; adding needs Create Expressions.
+- **Playback**: the track `url` is `<api>/music/stream/<token>`. The token is an HMAC (media-proxy secret) over
+  `{kind, id, exp}` with a 6 h TTL, so an `<audio>` element needs no auth header and never learns the Navidrome
+  address or login. The route proxies `stream` with `Range` forwarded (seeking and late-join positioning work).
+  Cover art uses `/music/cover/<token>` the same way and shows in the popover and library.
+- **Client**: a Navidrome button in the Music popover (only when the guild is enabled and the user can add) opens
+  `NavidromeBrowser`: search, alphabetical album list with covers, album view, add song / add album.
+- **Verified**: 10 unit tests (token, config, client auth/mapping/Range), a real run against the cluster Navidrome
+  (search, album, add 3, ranged stream returns 206, bad token returns 404), and a headless-browser run (browse
+  covers, search, add an album, play a Navidrome track at 10% volume, cover rendered, stop).
+- **Known limits**: only mp3/ogg/m4a/wav/flac songs can be added (others are reported as skipped); Subsonic
+  playlists can be browsed through the API but have no UI yet; the guild allowlist is an env var until the
+  per-guild settings tab exists; one shared service account means every enabled guild sees the whole library.

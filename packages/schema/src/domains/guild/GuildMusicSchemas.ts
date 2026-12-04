@@ -51,7 +51,7 @@ export const GuildMusicTrackResponse = z.object({
 	extension: z.enum(MusicTrackExtensionValues),
 	content_type: z.string(),
 	duration_ms: z.number().int().min(0),
-	size_bytes: z.number().int().min(0).max(MUSIC_MAX_BYTES),
+	size_bytes: z.number().int().min(0),
 	source: z.string(),
 	creator_id: SnowflakeStringType,
 	user: z
@@ -59,6 +59,7 @@ export const GuildMusicTrackResponse = z.object({
 		.nullable()
 		.describe('The user who uploaded this track, when resolved'),
 	url: z.string().url(),
+	cover_url: z.string().url().nullable().optional().describe('Cover art, when the source provides it'),
 	created_at: z.string().datetime(),
 });
 
@@ -107,6 +108,7 @@ export const MusicTrackPayload = z.object({
 	duration_ms: z.number().int().min(0),
 	content_type: z.string(),
 	url: z.string().url(),
+	cover_url: z.string().url().nullable().optional(),
 });
 
 export type MusicTrackPayload = z.infer<typeof MusicTrackPayload>;
@@ -176,3 +178,80 @@ export const GuildIdMusicPlaylistIdParam = z.object({
 });
 
 export type GuildIdMusicPlaylistIdParam = z.infer<typeof GuildIdMusicPlaylistIdParam>;
+
+export const SubsonicSongResponse = z.object({
+	id: z.string(),
+	title: z.string(),
+	artist: z.string().nullable(),
+	album: z.string().nullable(),
+	duration_ms: z.number().int().min(0),
+	cover_url: z.string().url().nullable(),
+});
+
+export const SubsonicAlbumResponse = z.object({
+	id: z.string(),
+	name: z.string(),
+	artist: z.string().nullable(),
+	year: z.number().int().nullable(),
+	song_count: z.number().int().min(0),
+	cover_url: z.string().url().nullable(),
+});
+
+export const SubsonicPlaylistResponse = z.object({
+	id: z.string(),
+	name: z.string(),
+	song_count: z.number().int().min(0),
+	cover_url: z.string().url().nullable(),
+});
+
+export const SubsonicStatusResponse = z.object({enabled: z.boolean()});
+
+export const SubsonicSearchQuery = z.object({q: createStringType(1, 100)});
+
+export const SubsonicAlbumListQuery = z.object({
+	offset: z.coerce.number().int().min(0).max(100000).default(0),
+	size: z.coerce.number().int().min(1).max(60).default(30),
+});
+
+export const SubsonicSearchResponse = z.object({
+	albums: z.array(SubsonicAlbumResponse),
+	songs: z.array(SubsonicSongResponse),
+});
+
+export const SubsonicAlbumListResponse = z.object({albums: z.array(SubsonicAlbumResponse)});
+
+export const SubsonicAlbumDetailResponse = z.object({
+	album: SubsonicAlbumResponse,
+	songs: z.array(SubsonicSongResponse),
+});
+
+export const SubsonicPlaylistListResponse = z.object({playlists: z.array(SubsonicPlaylistResponse)});
+
+export const SubsonicPlaylistDetailResponse = z.object({
+	playlist: SubsonicPlaylistResponse,
+	songs: z.array(SubsonicSongResponse),
+});
+
+export const SubsonicAddTracksRequest = z.object({
+	song_ids: z.array(z.string().min(1).max(64)).min(1).max(100).describe('Navidrome song IDs to add by reference'),
+});
+
+export const SubsonicAddTracksResponse = z.object({
+	tracks: z.array(GuildMusicTrackResponse),
+	skipped: z.array(z.object({song_id: z.string(), reason: z.string()})),
+});
+
+export const GuildIdSubsonicItemParam = z.object({
+	guild_id: SnowflakeType.describe('The ID of the guild'),
+	item_id: z.string().min(1).max(64),
+});
+
+export const MusicStreamTokenParam = z.object({token: z.string().min(10).max(2048)});
+
+export type SubsonicSong = z.infer<typeof SubsonicSongResponse>;
+export type SubsonicAlbum = z.infer<typeof SubsonicAlbumResponse>;
+export type SubsonicSearchResponse = z.infer<typeof SubsonicSearchResponse>;
+export type SubsonicAlbumListResponse = z.infer<typeof SubsonicAlbumListResponse>;
+export type SubsonicAlbumDetailResponse = z.infer<typeof SubsonicAlbumDetailResponse>;
+export type SubsonicAddTracksResponse = z.infer<typeof SubsonicAddTracksResponse>;
+export type SubsonicStatusResponse = z.infer<typeof SubsonicStatusResponse>;

@@ -250,3 +250,12 @@
 	font-size: 0.75rem;
 	color: var(--text-primary-muted);
 }
+
+.nowPlayingCover {
+	height: 5rem;
+	width: 5rem;
+	border-radius: 0.375rem;
+	object-fit: cover;
+	align-self: center;
+	margin-bottom: 0.375rem;
+}

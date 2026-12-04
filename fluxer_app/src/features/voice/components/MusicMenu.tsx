@@ -8,6 +8,7 @@ import Permission from '@app/features/permissions/state/Permission';
 import {Logger} from '@app/features/platform/utils/AppLogger';
 import {Slider} from '@app/features/ui/components/Slider';
 import styles from '@app/features/voice/components/MusicMenu.module.css';
+import {NavidromeBrowser} from '@app/features/voice/components/NavidromeBrowser';
 import MusicPlaybackEngine from '@app/features/voice/engine/MusicPlaybackEngine';
 import MusicSession from '@app/features/voice/state/MusicSession';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -68,6 +69,10 @@ const EMPTY_LIBRARY_DESCRIPTOR = msg({
 	message: 'No songs yet. Add one to get started.',
 	comment: 'Shown in the music popover when the community library is empty.',
 });
+const NAVIDROME_DESCRIPTOR = msg({
+	message: 'Navidrome',
+	comment: 'Button that opens the browser for the connected Navidrome music server. Navidrome is a product name.',
+});
 const DELETE_DESCRIPTOR = msg({message: 'Delete song', comment: 'Button that deletes a song from the library.'});
 const PLAY_DESCRIPTOR = msg({message: 'Play', comment: 'Transport button that starts or resumes playback.'});
 const PAUSE_DESCRIPTOR = msg({message: 'Pause', comment: 'Transport button that pauses playback.'});
@@ -112,7 +117,20 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [positionMs, setPositionMs] = useState(0);
+	const [navidromeAvailable, setNavidromeAvailable] = useState(false);
+	const [view, setView] = useState<'library' | 'navidrome'>('library');
 	const libraryVersion = MusicSession.libraryVersion(guildId);
+
+	useEffect(() => {
+		if (!canAdd) return;
+		let cancelled = false;
+		void GuildMusicCommands.navidromeEnabled(guildId).then((enabled) => {
+			if (!cancelled) setNavidromeAvailable(enabled);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [guildId, canAdd]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -247,6 +265,14 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 			<div className={styles.nowPlaying} data-flx="voice.music-menu.now-playing">
 				{hasSession && current ? (
 					<>
+						{current.cover_url && (
+							<img
+								src={current.cover_url}
+								alt=""
+								className={styles.nowPlayingCover}
+								data-flx="voice.music-menu.now-playing-cover"
+							/>
+						)}
 						<div className={styles.trackTitle} data-flx="voice.music-menu.track-title">
 							{current.name}
 						</div>
@@ -353,124 +379,146 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 				</div>
 			)}
 
-			<div className={styles.body} data-flx="voice.music-menu.body">
-				<div className={styles.sectionHeader} data-flx="voice.music-menu.section-header">
-					<span className={styles.sectionTitle} data-flx="voice.music-menu.section-title">
-						{i18n._(LIBRARY_DESCRIPTOR)}
-					</span>
-					<span className={styles.sectionActions} data-flx="voice.music-menu.section-actions">
-						{canControl && tracks.length > 0 && (
-							<>
-								<button
-									type="button"
-									className={styles.textButton}
-									disabled={busy}
-									onClick={() => run(() => GuildMusicCommands.play(channelId, {trackIds: tracks.map((t) => t.id)}))}
-									data-flx="voice.music-menu.text-button.run"
-								>
-									{i18n._(PLAY_ALL_DESCRIPTOR)}
-								</button>
-								<button
-									type="button"
-									className={styles.textButton}
-									disabled={busy}
-									onClick={() =>
-										run(() => GuildMusicCommands.play(channelId, {trackIds: tracks.map((t) => t.id), shuffle: true}))
-									}
-									data-flx="voice.music-menu.text-button.run--2"
-								>
-									{i18n._(SHUFFLE_ALL_DESCRIPTOR)}
-								</button>
-							</>
-						)}
-						{canAdd && (
-							<button
-								type="button"
-								className={styles.textButton}
-								disabled={busy}
-								onClick={handleAdd}
-								data-flx="voice.music-menu.text-button.add"
-							>
-								<PlusIcon size={14} weight="bold" data-flx="voice.music-menu.plus-icon" /> {i18n._(ADD_SONG_DESCRIPTOR)}
-							</button>
-						)}
-					</span>
-				</div>
-				{tracks.length === 0 && library != null && (
-					<div className={styles.empty} data-flx="voice.music-menu.empty">
-						{i18n._(EMPTY_LIBRARY_DESCRIPTOR)}
-					</div>
-				)}
-				<ul className={styles.list} data-flx="voice.music-menu.list">
-					{tracks.map((track, index) => (
-						<li
-							key={track.id}
-							className={clsx(styles.row, current?.id === track.id && styles.rowCurrent)}
-							data-flx="voice.music-menu.row"
-						>
-							<button
-								type="button"
-								className={styles.rowMain}
-								disabled={busy || !canControl}
-								onClick={() =>
-									run(() => GuildMusicCommands.play(channelId, {trackIds: tracks.map((t) => t.id), startIndex: index}))
-								}
-								data-flx="voice.music-menu.row-main.run.button"
-							>
-								<span className={styles.rowTitle} data-flx="voice.music-menu.row-title">
-									{track.name}
-								</span>
-								<span className={styles.rowMeta} data-flx="voice.music-menu.row-meta">
-									{track.artist ? `${track.artist} · ` : ''}
-									{formatDuration(track.duration_ms)}
-								</span>
-							</button>
-							{canManage && (
-								<button
-									type="button"
-									className={styles.iconButton}
-									disabled={busy}
-									onClick={() => handleDelete(track)}
-									aria-label={i18n._(DELETE_DESCRIPTOR)}
-									data-flx="voice.music-menu.icon-button.delete"
-								>
-									<TrashIcon size={16} data-flx="voice.music-menu.trash-icon" />
-								</button>
-							)}
-						</li>
-					))}
-				</ul>
-
-				{playlists.length > 0 && (
-					<>
-						<div className={styles.sectionHeader} data-flx="voice.music-menu.section-header--2">
-							<span className={styles.sectionTitle} data-flx="voice.music-menu.section-title--2">
-								{i18n._(PLAYLISTS_DESCRIPTOR)}
-							</span>
-						</div>
-						<ul className={styles.list} data-flx="voice.music-menu.list--2">
-							{playlists.map((playlist) => (
-								<li key={playlist.id} className={styles.row} data-flx="voice.music-menu.row--2">
+			{view === 'navidrome' ? (
+				<NavidromeBrowser
+					guildId={guildId}
+					onBack={() => setView('library')}
+					onAdded={() => void GuildMusicCommands.list(guildId).then(setLibrary)}
+					data-flx="voice.music-menu.navidrome-browser"
+				/>
+			) : (
+				<div className={styles.body} data-flx="voice.music-menu.body">
+					<div className={styles.sectionHeader} data-flx="voice.music-menu.section-header">
+						<span className={styles.sectionTitle} data-flx="voice.music-menu.section-title">
+							{i18n._(LIBRARY_DESCRIPTOR)}
+						</span>
+						<span className={styles.sectionActions} data-flx="voice.music-menu.section-actions">
+							{canControl && tracks.length > 0 && (
+								<>
 									<button
 										type="button"
-										className={styles.rowMain}
-										disabled={busy || !canControl || playlist.track_ids.length === 0}
-										onClick={() => run(() => GuildMusicCommands.play(channelId, {playlistId: playlist.id}))}
-										data-flx="voice.music-menu.row-main.run.button--2"
+										className={styles.textButton}
+										disabled={busy}
+										onClick={() => run(() => GuildMusicCommands.play(channelId, {trackIds: tracks.map((t) => t.id)}))}
+										data-flx="voice.music-menu.text-button.run"
 									>
-										<span className={styles.rowTitle} data-flx="voice.music-menu.row-title--2">
-											{playlist.name}
-										</span>
-										<span className={styles.rowMeta} data-flx="voice.music-menu.row-meta--2">
-											{playlist.track_ids.length}
-										</span>
+										{i18n._(PLAY_ALL_DESCRIPTOR)}
 									</button>
-								</li>
-							))}
-						</ul>
-					</>
-				)}
-			</div>
+									<button
+										type="button"
+										className={styles.textButton}
+										disabled={busy}
+										onClick={() =>
+											run(() => GuildMusicCommands.play(channelId, {trackIds: tracks.map((t) => t.id), shuffle: true}))
+										}
+										data-flx="voice.music-menu.text-button.run--2"
+									>
+										{i18n._(SHUFFLE_ALL_DESCRIPTOR)}
+									</button>
+								</>
+							)}
+							{canAdd && navidromeAvailable && (
+								<button
+									type="button"
+									className={styles.textButton}
+									onClick={() => setView('navidrome')}
+									data-flx="voice.music-menu.text-button.navidrome"
+								>
+									{i18n._(NAVIDROME_DESCRIPTOR)}
+								</button>
+							)}
+							{canAdd && (
+								<button
+									type="button"
+									className={styles.textButton}
+									disabled={busy}
+									onClick={handleAdd}
+									data-flx="voice.music-menu.text-button.add"
+								>
+									<PlusIcon size={14} weight="bold" data-flx="voice.music-menu.plus-icon" />{' '}
+									{i18n._(ADD_SONG_DESCRIPTOR)}
+								</button>
+							)}
+						</span>
+					</div>
+					{tracks.length === 0 && library != null && (
+						<div className={styles.empty} data-flx="voice.music-menu.empty">
+							{i18n._(EMPTY_LIBRARY_DESCRIPTOR)}
+						</div>
+					)}
+					<ul className={styles.list} data-flx="voice.music-menu.list">
+						{tracks.map((track, index) => (
+							<li
+								key={track.id}
+								className={clsx(styles.row, current?.id === track.id && styles.rowCurrent)}
+								data-flx="voice.music-menu.row"
+							>
+								<button
+									type="button"
+									className={styles.rowMain}
+									disabled={busy || !canControl}
+									onClick={() =>
+										run(() =>
+											GuildMusicCommands.play(channelId, {trackIds: tracks.map((t) => t.id), startIndex: index}),
+										)
+									}
+									data-flx="voice.music-menu.row-main.run.button"
+								>
+									<span className={styles.rowTitle} data-flx="voice.music-menu.row-title">
+										{track.name}
+									</span>
+									<span className={styles.rowMeta} data-flx="voice.music-menu.row-meta">
+										{track.artist ? `${track.artist} · ` : ''}
+										{formatDuration(track.duration_ms)}
+									</span>
+								</button>
+								{canManage && (
+									<button
+										type="button"
+										className={styles.iconButton}
+										disabled={busy}
+										onClick={() => handleDelete(track)}
+										aria-label={i18n._(DELETE_DESCRIPTOR)}
+										data-flx="voice.music-menu.icon-button.delete"
+									>
+										<TrashIcon size={16} data-flx="voice.music-menu.trash-icon" />
+									</button>
+								)}
+							</li>
+						))}
+					</ul>
+
+					{playlists.length > 0 && (
+						<>
+							<div className={styles.sectionHeader} data-flx="voice.music-menu.section-header--2">
+								<span className={styles.sectionTitle} data-flx="voice.music-menu.section-title--2">
+									{i18n._(PLAYLISTS_DESCRIPTOR)}
+								</span>
+							</div>
+							<ul className={styles.list} data-flx="voice.music-menu.list--2">
+								{playlists.map((playlist) => (
+									<li key={playlist.id} className={styles.row} data-flx="voice.music-menu.row--2">
+										<button
+											type="button"
+											className={styles.rowMain}
+											disabled={busy || !canControl || playlist.track_ids.length === 0}
+											onClick={() => run(() => GuildMusicCommands.play(channelId, {playlistId: playlist.id}))}
+											data-flx="voice.music-menu.row-main.run.button--2"
+										>
+											<span className={styles.rowTitle} data-flx="voice.music-menu.row-title--2">
+												{playlist.name}
+											</span>
+											<span className={styles.rowMeta} data-flx="voice.music-menu.row-meta--2">
+												{playlist.track_ids.length}
+											</span>
+										</button>
+									</li>
+								))}
+							</ul>
+						</>
+					)}
+				</div>
+			)}
 		</div>
 	);
 });

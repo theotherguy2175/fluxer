@@ -21,6 +21,7 @@ import type {HonoApp} from '../../types/HonoEnv';
 import {Validator} from '../../Validator';
 import type {GuildMusicPlaylist} from './GuildMusicRepository';
 import type {MusicTrackEntry} from './GuildMusicService';
+import {musicTrackCoverUrl} from './subsonic/SubsonicProvider';
 
 export function serializeMusicTrack(entry: MusicTrackEntry) {
 	const {track} = entry;
@@ -37,6 +38,7 @@ export function serializeMusicTrack(entry: MusicTrackEntry) {
 		creator_id: track.creatorId.toString(),
 		user: entry.user,
 		url: entry.url,
+		cover_url: musicTrackCoverUrl(track),
 		created_at: track.createdAt.toISOString(),
 	};
 }

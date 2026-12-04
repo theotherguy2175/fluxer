@@ -27,6 +27,7 @@ import type {IGatewayService} from '../../infrastructure/IGatewayService';
 import {Logger} from '../../Logger';
 import {requirePermission} from '../../utils/PermissionUtils';
 import type {GuildMusicService, MusicTrackEntry} from './GuildMusicService';
+import {musicTrackCoverUrl} from './subsonic/SubsonicProvider';
 
 const SESSION_KEY_PREFIX = 'music:session:';
 const LOCK_KEY_PREFIX = 'music:lock:';
@@ -56,6 +57,7 @@ export interface MusicSessionTrackPayload {
 	duration_ms: number;
 	content_type: string;
 	url: string;
+	cover_url: string | null;
 }
 
 export interface MusicStatePayload {
@@ -206,6 +208,7 @@ export class GuildMusicSessionService {
 			duration_ms: entry.track.durationMs,
 			content_type: entry.track.contentType,
 			url: entry.url,
+			cover_url: musicTrackCoverUrl(entry.track),
 		};
 	}
 

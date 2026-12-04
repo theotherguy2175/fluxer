@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export const MUSIC_TRACK_PATH_PREFIX = 'music-tracks';
+export const MUSIC_SOURCE_UPLOAD = 'upload';
+export const MUSIC_SOURCE_SUBSONIC = 'subsonic';
 // 30 MB: about 12 minutes of 320 kbps MP3, or ~3 minutes of 16-bit stereo WAV.
 // Uploads travel base64 in JSON like soundboard clips and avatars.
 export const MUSIC_MAX_BYTES = 30 * 1024 * 1024;

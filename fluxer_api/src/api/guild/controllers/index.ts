@@ -12,6 +12,7 @@ import {GuildRoleController} from '@app/api/guild/controllers/GuildRoleControlle
 import {GuildStickerController} from '@app/api/guild/controllers/GuildStickerController';
 import {GuildMusicController} from '@app/api/guild/music/GuildMusicController';
 import {GuildMusicPlaybackController} from '@app/api/guild/music/GuildMusicPlaybackController';
+import {GuildMusicSubsonicController} from '@app/api/guild/music/subsonic/GuildMusicSubsonicController';
 import {GuildSoundboardController} from '@app/api/guild/soundboard/GuildSoundboardController';
 import {GuildSoundboardPlayController} from '@app/api/guild/soundboard/GuildSoundboardPlayController';
 import type {HonoApp} from '@app/api/types/HonoEnv';
@@ -28,6 +29,7 @@ export function registerGuildControllers(app: HonoApp) {
 	GuildSoundboardPlayController(app);
 	GuildMusicController(app);
 	GuildMusicPlaybackController(app);
+	GuildMusicSubsonicController(app);
 	GuildPollSettingsController(app);
 	GuildAuditLogController(app);
 	GuildDiscoveryController(app);

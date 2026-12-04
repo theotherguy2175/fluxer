@@ -3,11 +3,15 @@
 import crypto from 'node:crypto';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {
+	MUSIC_ARTIST_MAX_LENGTH,
 	MUSIC_DEFAULT_MAX_DURATION_MS,
 	MUSIC_DEFAULT_MAX_TRACKS,
 	MUSIC_MAX_BYTES,
 	MUSIC_MAX_PLAYLISTS,
 	MUSIC_MIN_DURATION_MS,
+	MUSIC_NAME_MAX_LENGTH,
+	MUSIC_SOURCE_SUBSONIC,
+	MUSIC_SOURCE_UPLOAD,
 	MUSIC_TRACK_EXT_TO_MIME,
 	MUSIC_TRACK_PATH_PREFIX,
 	type MusicTrackExtension,
@@ -41,6 +45,8 @@ import {GuildMusicTrack} from '../../models/GuildMusicTrack';
 import {getCachedUserPartialResponses} from '../../user/UserCacheHelpers';
 import {requirePermission} from '../../utils/PermissionUtils';
 import type {GuildMusicPlaylist, GuildMusicRepository} from './GuildMusicRepository';
+import {createMusicStreamToken} from './subsonic/MusicStreamToken';
+import {requireSubsonicClient} from './subsonic/SubsonicProvider';
 
 interface UploadMusicTrackParams {
 	userId: UserID;
@@ -109,6 +115,10 @@ export class GuildMusicService {
 	}
 
 	cdnUrlFor(track: GuildMusicTrack): string {
+		if (track.source === MUSIC_SOURCE_SUBSONIC) {
+			const token = createMusicStreamToken(Config.mediaProxy.secretKey, 'stream', track.sourceRef ?? track.hash);
+			return `${Config.endpoints.apiPublic}/music/stream/${token}`;
+		}
 		return `${Config.endpoints.media}/${MUSIC_TRACK_PATH_PREFIX}/${track.guildId}/${track.hash}.${track.extension}`;
 	}
 
@@ -250,6 +260,83 @@ export class GuildMusicService {
 		return {track, url: this.cdnUrlFor(track), user: users.get(track.creatorId) ?? null};
 	}
 
+	/** Checks that the user is in the guild and that Navidrome is enabled for it, then returns the client. */
+	async assertSubsonicAccess(userId: UserID, guildId: GuildID) {
+		this.assertEnabled();
+		const client = requireSubsonicClient(guildId);
+		await this.gatewayService.getGuildData({guildId, userId});
+		return client;
+	}
+
+	/**
+	 * Adds Navidrome songs to the guild library by reference. Nothing is copied: the track row
+	 * stores the song id and the audio is proxied from Navidrome when played.
+	 */
+	async addSubsonicTracks(
+		params: {userId: UserID; guildId: GuildID; songIds: ReadonlyArray<string>},
+		requestCache: RequestCache,
+	): Promise<{added: Array<MusicTrackEntry>; skipped: Array<{song_id: string; reason: string}>}> {
+		const {userId, guildId} = params;
+		this.assertEnabled();
+		const client = requireSubsonicClient(guildId);
+		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.CREATE_EXPRESSIONS});
+		const existing = await this.repository.listTracks(guildId);
+		const limits = this.getLimits();
+		const alreadyAdded = new Set(
+			existing.filter((track) => track.source === MUSIC_SOURCE_SUBSONIC).map((track) => track.sourceRef),
+		);
+		const added: Array<GuildMusicTrack> = [];
+		const skipped: Array<{song_id: string; reason: string}> = [];
+		for (const songId of new Set(params.songIds)) {
+			if (alreadyAdded.has(songId)) {
+				skipped.push({song_id: songId, reason: 'already_added'});
+				continue;
+			}
+			if (existing.length + added.length >= limits.maxTracks) {
+				skipped.push({song_id: songId, reason: 'library_full'});
+				continue;
+			}
+			const song = await client.getSong(songId).catch(() => null);
+			if (!song || !song.id) {
+				skipped.push({song_id: songId, reason: 'not_found'});
+				continue;
+			}
+			const extension = musicTrackExtensionFromFormat(song.suffix) ?? musicTrackExtensionFromMime(song.contentType);
+			if (!extension) {
+				skipped.push({song_id: songId, reason: 'unsupported_format'});
+				continue;
+			}
+			if (song.durationMs < MUSIC_MIN_DURATION_MS || song.durationMs > limits.maxTrackDurationMs) {
+				skipped.push({song_id: songId, reason: 'duration_out_of_range'});
+				continue;
+			}
+			const track = new GuildMusicTrack({
+				guild_id: guildId,
+				track_id: createMusicTrackID(generateSnowflake()),
+				name: this.normalizeText(song.title, 'name').slice(0, MUSIC_NAME_MAX_LENGTH),
+				artist: song.artist ? song.artist.trim().slice(0, MUSIC_ARTIST_MAX_LENGTH) : null,
+				creator_id: userId,
+				hash: song.id,
+				extension,
+				content_type: MUSIC_TRACK_EXT_TO_MIME[extension],
+				duration_ms: song.durationMs,
+				size_bytes: song.sizeBytes,
+				source: MUSIC_SOURCE_SUBSONIC,
+				source_ref: song.id,
+				created_at: new Date(),
+				version: 1,
+			});
+			await this.repository.upsertTrack(track);
+			added.push(track);
+		}
+		if (added.length > 0) await this.dispatchLibraryUpdate(guildId);
+		const users = await this.resolveUsers(added, requestCache);
+		return {
+			added: added.map((track) => ({track, url: this.cdnUrlFor(track), user: users.get(track.creatorId) ?? null})),
+			skipped,
+		};
+	}
+
 	async update(params: UpdateMusicTrackParams, requestCache: RequestCache): Promise<MusicTrackEntry> {
 		const {userId, guildId, trackId} = params;
 		const existing = await this.repository.getTrack(guildId, trackId);
@@ -280,7 +367,7 @@ export class GuildMusicService {
 		await this.checkModifyPermission({userId, guildId, creatorId: existing.creatorId});
 		await this.repository.deleteTrack(guildId, trackId);
 		const sharedHash = (await this.repository.listTracks(guildId)).some((track) => track.hash === existing.hash);
-		if (!sharedHash) {
+		if (!sharedHash && existing.source === MUSIC_SOURCE_UPLOAD) {
 			const s3Key = this.s3KeyFor(guildId, existing.hash, existing.extension as MusicTrackExtension);
 			await this.storageService.deleteObject(Config.s3.buckets.cdn, s3Key).catch((error) => {
 				Logger.error({error, guildId: guildId.toString(), s3Key}, 'Failed to delete music track from S3');

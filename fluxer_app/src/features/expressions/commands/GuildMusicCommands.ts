@@ -11,6 +11,11 @@ import type {
 	GuildMusicPlaylistResponse,
 	GuildMusicTrackResponse,
 	MusicStateResponse,
+	SubsonicAddTracksResponse,
+	SubsonicAlbumDetailResponse,
+	SubsonicAlbumListResponse,
+	SubsonicSearchResponse,
+	SubsonicStatusResponse,
 } from '@fluxer/schema/src/domains/guild/GuildMusicSchemas';
 
 const logger = new Logger('GuildMusic');
@@ -80,6 +85,52 @@ export async function removePlaylist(guildId: string, playlistId: string): Promi
 		await http.delete(Endpoints.GUILD_MUSIC_PLAYLIST(guildId, playlistId));
 	} catch (error) {
 		logger.error(`Failed to delete music playlist ${playlistId} for guild ${guildId}:`, error);
+		throw error;
+	}
+}
+
+export async function navidromeEnabled(guildId: string): Promise<boolean> {
+	try {
+		const response = await http.get<SubsonicStatusResponse>(Endpoints.GUILD_MUSIC_NAVIDROME(guildId));
+		return response.body.enabled;
+	} catch (error) {
+		logger.debug(`Could not check Navidrome availability for guild ${guildId}:`, error);
+		return false;
+	}
+}
+
+export async function navidromeSearch(guildId: string, query: string): Promise<SubsonicSearchResponse> {
+	const response = await http.get<SubsonicSearchResponse>(`${Endpoints.GUILD_MUSIC_NAVIDROME(guildId)}/search`, {
+		query: {q: query},
+	});
+	return response.body;
+}
+
+export async function navidromeAlbums(guildId: string, offset: number): Promise<SubsonicAlbumListResponse> {
+	const response = await http.get<SubsonicAlbumListResponse>(`${Endpoints.GUILD_MUSIC_NAVIDROME(guildId)}/albums`, {
+		query: {offset, size: 30},
+	});
+	return response.body;
+}
+
+export async function navidromeAlbum(guildId: string, albumId: string): Promise<SubsonicAlbumDetailResponse> {
+	const response = await http.get<SubsonicAlbumDetailResponse>(
+		`${Endpoints.GUILD_MUSIC_NAVIDROME(guildId)}/albums/${encodeURIComponent(albumId)}`,
+	);
+	return response.body;
+}
+
+export async function navidromeAddTracks(
+	guildId: string,
+	songIds: ReadonlyArray<string>,
+): Promise<SubsonicAddTracksResponse> {
+	try {
+		const response = await http.post<SubsonicAddTracksResponse>(Endpoints.GUILD_MUSIC_NAVIDROME_TRACKS(guildId), {
+			body: {song_ids: songIds},
+		});
+		return response.body;
+	} catch (error) {
+		logger.error(`Failed to add Navidrome songs for guild ${guildId}:`, error);
 		throw error;
 	}
 }
