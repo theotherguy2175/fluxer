@@ -45,7 +45,7 @@ export interface SourceGroup {
 
 interface MusicSourceListProps {
 	guildId: string;
-	library: SourceItem;
+	standalone: Array<SourceItem>;
 	groups: Array<SourceGroup>;
 	selectedKeys: Array<string>;
 	busy: boolean;
@@ -53,7 +53,7 @@ interface MusicSourceListProps {
 
 export const MusicSourceList = observer(function MusicSourceList({
 	guildId,
-	library,
+	standalone,
 	groups,
 	selectedKeys,
 	busy,
@@ -131,7 +131,7 @@ export const MusicSourceList = observer(function MusicSourceList({
 
 	return (
 		<ul className={styles.list} data-flx="voice.music-source-list.list">
-			{renderItem(library)}
+			{standalone.map(renderItem)}
 			{groups.map((group) => {
 				const keys = group.items.map((item) => item.key);
 				const selectedCount = keys.filter((key) => selectedKeys.includes(key)).length;

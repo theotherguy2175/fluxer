@@ -310,3 +310,10 @@ The single instance-wide Navidrome (`FLUXER_NAVIDROME_*`) is gone. Each communit
   playlist flow (create, tick, play, collapse, delete), plus the revocation check (206, then 404 when switched off).
 - **Not done**: renaming a playlist or editing its songs after saving (delete and recreate for now), an instance
   admin switch to forbid communities from connecting servers at all, per-community audit-log entries.
+
+### Update: no more "Navidrome mix"
+
+The made-up "Navidrome mix" row is gone. The whole Navidrome library is now just *Navidrome*: a plain row (random
+songs from the whole library) when the server has no playlists, and, once it has playlists, a *Navidrome* submenu
+holding the playlists plus an *All songs* row for the whole library. The source key (`navidrome_library`) is
+unchanged, so saved ticks carry over.

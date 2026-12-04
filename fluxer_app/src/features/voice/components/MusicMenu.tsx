@@ -135,10 +135,10 @@ const COMMUNITY_LIBRARY_DESCRIPTOR = msg({
 	message: 'Community library',
 	comment: 'Name of the music source made of the songs saved in this community.',
 });
-const NAVIDROME_MIX_DESCRIPTOR = msg({
-	message: 'Navidrome mix',
+const NAVIDROME_ALL_SONGS_DESCRIPTOR = msg({
+	message: 'All songs',
 	comment:
-		'Name of the music source that plays a random mix from the whole Navidrome library. Navidrome is a product name.',
+		'Name of the Navidrome source, inside the Navidrome group, that plays random songs from the whole Navidrome library.',
 });
 const SONG_COUNT_DESCRIPTOR = msg({
 	message: '{count, plural, one {# song} other {# songs}}',
@@ -148,9 +148,9 @@ const NAVIDROME_PLAYLIST_META_DESCRIPTOR = msg({
 	message: 'Navidrome playlist · {count, plural, one {# song} other {# songs}}',
 	comment: 'Description of a Navidrome playlist music source. {count} is a number.',
 });
-const RANDOM_MIX_META_DESCRIPTOR = msg({
-	message: 'Random songs from the whole server',
-	comment: 'Description of the music source that plays a random mix from the whole Navidrome library.',
+const WHOLE_LIBRARY_META_DESCRIPTOR = msg({
+	message: 'Random songs from the whole library',
+	comment: 'Description of the music source that plays random songs from the whole Navidrome library.',
 });
 const PICK_SOURCES_DESCRIPTOR = msg({
 	message: 'Tick one or more sources, then press Play or Shuffle.',
@@ -390,16 +390,14 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 		if (canManage) item.onDelete = () => void handleDeletePlaylist(playlist.id);
 		return item;
 	});
-	const navidromeItems: Array<SourceItem> = canUseNavidrome
-		? [
-				{key: 'navidrome_library', title: i18n._(NAVIDROME_MIX_DESCRIPTOR), meta: i18n._(RANDOM_MIX_META_DESCRIPTOR)},
-				...navidromePlaylists.map((playlist) => ({
-					key: `navidrome_playlist:${playlist.id}`,
-					title: playlist.name,
-					meta: i18n._(NAVIDROME_PLAYLIST_META_DESCRIPTOR, {count: playlist.song_count}),
-				})),
-			]
-		: [];
+	// With no Navidrome playlists, Navidrome is one plain source (the whole library). Once there are playlists
+	// it becomes a submenu: the playlists, plus "All songs" for the whole library.
+	const navidromeLibrary: SourceItem = {
+		key: 'navidrome_library',
+		title: navidromePlaylists.length > 0 ? i18n._(NAVIDROME_ALL_SONGS_DESCRIPTOR) : i18n._(NAVIDROME_DESCRIPTOR),
+		meta: i18n._(WHOLE_LIBRARY_META_DESCRIPTOR),
+	};
+	const standaloneItems: Array<SourceItem> = [libraryItem];
 	const sourceGroups: Array<SourceGroup> = [];
 	if (playlistItems.length > 0 || canAdd) {
 		const playlistGroup: SourceGroup = {
@@ -413,10 +411,27 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 		}
 		sourceGroups.push(playlistGroup);
 	}
-	if (navidromeItems.length > 0) {
-		sourceGroups.push({id: 'navidrome', title: i18n._(NAVIDROME_DESCRIPTOR), items: navidromeItems});
+	if (canUseNavidrome) {
+		if (navidromePlaylists.length === 0) {
+			standaloneItems.push(navidromeLibrary);
+		} else {
+			sourceGroups.push({
+				id: 'navidrome',
+				title: i18n._(NAVIDROME_DESCRIPTOR),
+				items: [
+					navidromeLibrary,
+					...navidromePlaylists.map((playlist) => ({
+						key: `navidrome_playlist:${playlist.id}`,
+						title: playlist.name,
+						meta: i18n._(NAVIDROME_PLAYLIST_META_DESCRIPTOR, {count: playlist.song_count}),
+					})),
+				],
+			});
+		}
 	}
-	const knownKeys = new Set([libraryItem, ...sourceGroups.flatMap((group) => group.items)].map((item) => item.key));
+	const knownKeys = new Set(
+		[...standaloneItems, ...sourceGroups.flatMap((group) => group.items)].map((item) => item.key),
+	);
 	const selectedKeys = MusicSession.selectedSources(guildId).filter((key) => knownKeys.has(key));
 
 	const playSelected = (shuffle: boolean) => {
@@ -818,7 +833,7 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 						</div>
 						<MusicSourceList
 							guildId={guildId}
-							library={libraryItem}
+							standalone={standaloneItems}
 							groups={sourceGroups}
 							selectedKeys={selectedKeys}
 							busy={busy}
