@@ -118,6 +118,18 @@ const PICK_SONGS_HINT_DESCRIPTOR = msg({
 	message: 'Tick the songs to put in the playlist, in the order you want them.',
 	comment: 'Hint shown above the song list while making a new community music playlist.',
 });
+const NAME_AND_PICK_DESCRIPTOR = msg({
+	message: 'Give the playlist a name and tick at least one song to save it.',
+	comment: 'Hint under the Save playlist button when both the name and the songs are still missing.',
+});
+const NAME_NEEDED_DESCRIPTOR = msg({
+	message: 'Give the playlist a name to save it.',
+	comment: 'Hint under the Save playlist button when the playlist has songs but no name yet.',
+});
+const PICK_NEEDED_DESCRIPTOR = msg({
+	message: 'Tick at least one song to save it.',
+	comment: 'Hint under the Save playlist button when the playlist has a name but no songs yet.',
+});
 const BACK_DESCRIPTOR = msg({message: 'Back', comment: 'Button that returns to the main music menu.'});
 const COMMUNITY_LIBRARY_DESCRIPTOR = msg({
 	message: 'Community library',
@@ -604,86 +616,99 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 					data-flx="voice.music-menu.navidrome-browser"
 				/>
 			) : view === 'newPlaylist' ? (
-				<div className={styles.body} data-flx="voice.music-menu.new-playlist-body">
-					<div className={styles.sectionHeader} data-flx="voice.music-menu.new-playlist-header">
-						<button
-							type="button"
-							className={styles.iconButton}
-							onClick={() => setView('main')}
-							aria-label={i18n._(BACK_DESCRIPTOR)}
-							data-flx="voice.music-menu.new-playlist-back"
-						>
-							<CaretLeftIcon size={16} weight="bold" data-flx="voice.music-menu.new-playlist-caret-left-icon" />
-						</button>
-						<span className={styles.sectionTitle} data-flx="voice.music-menu.new-playlist-title">
-							{i18n._(NEW_PLAYLIST_DESCRIPTOR)}
-						</span>
-						<span className={styles.sectionActions} data-flx="voice.music-menu.new-playlist-actions">
+				<>
+					<div className={styles.fixedTop} data-flx="voice.music-menu.new-playlist-top">
+						<div className={styles.sectionHeader} data-flx="voice.music-menu.new-playlist-header">
 							<button
 								type="button"
-								className={styles.textButton}
+								className={styles.iconButton}
+								onClick={() => setView('main')}
+								aria-label={i18n._(BACK_DESCRIPTOR)}
+								data-flx="voice.music-menu.new-playlist-back"
+							>
+								<CaretLeftIcon size={16} weight="bold" data-flx="voice.music-menu.new-playlist-caret-left-icon" />
+							</button>
+							<span className={styles.sectionTitle} data-flx="voice.music-menu.new-playlist-title">
+								{i18n._(NEW_PLAYLIST_DESCRIPTOR)}
+							</span>
+						</div>
+						<input
+							type="text"
+							className={styles.nameInput}
+							value={playlistName}
+							maxLength={MUSIC_PLAYLIST_NAME_MAX_LENGTH}
+							placeholder={i18n._(PLAYLIST_NAME_PLACEHOLDER_DESCRIPTOR)}
+							onChange={(event) => setPlaylistName(event.target.value)}
+							data-flx="voice.music-menu.playlist-name-input"
+						/>
+					</div>
+					<div className={styles.body} data-flx="voice.music-menu.new-playlist-body">
+						<div className={styles.hint} data-flx="voice.music-menu.pick-songs-hint">
+							{i18n._(PICK_SONGS_HINT_DESCRIPTOR)}
+						</div>
+						<ul className={styles.pickList} data-flx="voice.music-menu.pick-list">
+							{tracks.map((track) => {
+								const picked = pickedTrackIds.includes(track.id);
+								const full = pickedTrackIds.length >= MUSIC_MAX_PLAYLIST_TRACKS && !picked;
+								return (
+									<li
+										key={track.id}
+										className={clsx(styles.row, picked && styles.rowCurrent)}
+										data-flx="voice.music-menu.pick-row"
+									>
+										<button
+											type="button"
+											className={styles.sourceMain}
+											aria-pressed={picked}
+											disabled={full}
+											onClick={() => togglePicked(track.id)}
+											data-flx="voice.music-menu.pick-toggle"
+										>
+											<span
+												className={clsx(styles.checkbox, picked && styles.checkboxOn)}
+												aria-hidden="true"
+												data-flx="voice.music-menu.pick-checkbox"
+											>
+												{picked && <CheckIcon size={12} weight="bold" data-flx="voice.music-menu.pick-check-icon" />}
+											</span>
+											<span className={styles.sourceText} data-flx="voice.music-menu.pick-text">
+												<span className={styles.rowTitle} data-flx="voice.music-menu.pick-title">
+													{track.name}
+												</span>
+												<span className={styles.rowMeta} data-flx="voice.music-menu.pick-meta">
+													{track.artist ? `${track.artist} · ` : ''}
+													{formatDuration(track.duration_ms)}
+												</span>
+											</span>
+										</button>
+									</li>
+								);
+							})}
+						</ul>
+					</div>
+					<div className={styles.footer} data-flx="voice.music-menu.new-playlist-footer">
+						<div className={styles.playRow} data-flx="voice.music-menu.new-playlist-save-row">
+							<button
+								type="button"
+								className={styles.playButton}
 								disabled={busy || playlistName.trim() === '' || pickedTrackIds.length === 0}
 								onClick={() => void savePlaylist()}
 								data-flx="voice.music-menu.save-playlist"
 							>
 								{i18n._(SAVE_PLAYLIST_DESCRIPTOR)}
 							</button>
-						</span>
+						</div>
+						<div className={styles.hint} data-flx="voice.music-menu.new-playlist-hint">
+							{playlistName.trim() === '' && pickedTrackIds.length === 0
+								? i18n._(NAME_AND_PICK_DESCRIPTOR)
+								: playlistName.trim() === ''
+									? i18n._(NAME_NEEDED_DESCRIPTOR)
+									: pickedTrackIds.length === 0
+										? i18n._(PICK_NEEDED_DESCRIPTOR)
+										: i18n._(PICKED_SONGS_DESCRIPTOR, {count: pickedTrackIds.length})}
+						</div>
 					</div>
-					<input
-						type="text"
-						className={styles.nameInput}
-						value={playlistName}
-						maxLength={MUSIC_PLAYLIST_NAME_MAX_LENGTH}
-						placeholder={i18n._(PLAYLIST_NAME_PLACEHOLDER_DESCRIPTOR)}
-						onChange={(event) => setPlaylistName(event.target.value)}
-						data-flx="voice.music-menu.playlist-name-input"
-					/>
-					<div className={styles.hint} data-flx="voice.music-menu.pick-songs-hint">
-						{pickedTrackIds.length === 0
-							? i18n._(PICK_SONGS_HINT_DESCRIPTOR)
-							: i18n._(PICKED_SONGS_DESCRIPTOR, {count: pickedTrackIds.length})}
-					</div>
-					<ul className={styles.pickList} data-flx="voice.music-menu.pick-list">
-						{tracks.map((track) => {
-							const picked = pickedTrackIds.includes(track.id);
-							const full = pickedTrackIds.length >= MUSIC_MAX_PLAYLIST_TRACKS && !picked;
-							return (
-								<li
-									key={track.id}
-									className={clsx(styles.row, picked && styles.rowCurrent)}
-									data-flx="voice.music-menu.pick-row"
-								>
-									<button
-										type="button"
-										className={styles.sourceMain}
-										aria-pressed={picked}
-										disabled={full}
-										onClick={() => togglePicked(track.id)}
-										data-flx="voice.music-menu.pick-toggle"
-									>
-										<span
-											className={clsx(styles.checkbox, picked && styles.checkboxOn)}
-											aria-hidden="true"
-											data-flx="voice.music-menu.pick-checkbox"
-										>
-											{picked && <CheckIcon size={12} weight="bold" data-flx="voice.music-menu.pick-check-icon" />}
-										</span>
-										<span className={styles.sourceText} data-flx="voice.music-menu.pick-text">
-											<span className={styles.rowTitle} data-flx="voice.music-menu.pick-title">
-												{track.name}
-											</span>
-											<span className={styles.rowMeta} data-flx="voice.music-menu.pick-meta">
-												{track.artist ? `${track.artist} · ` : ''}
-												{formatDuration(track.duration_ms)}
-											</span>
-										</span>
-									</button>
-								</li>
-							);
-						})}
-					</ul>
-				</div>
+				</>
 			) : view === 'songs' ? (
 				<div className={styles.body} data-flx="voice.music-menu.songs-body">
 					<div className={styles.sectionHeader} data-flx="voice.music-menu.songs-header">
