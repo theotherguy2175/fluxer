@@ -137,6 +137,35 @@ Jellyfin is a second provider; direct URLs / internet radio are trivially a thir
 `RateLimitConfig`, `packages/constants` (permissions, limits, music constants),
 `packages/schema` (music schemas), `packages/errors` (codes), `fluxer_gateway/src/utils/event_atoms.erl`.
 
-## Status
+## Status (2026-12-04, branch `feature/music`, local, not pushed)
 
-Tracked at the bottom of this file as work lands.
+Built and verified end to end:
+
+- **Backend** (`fluxer_api/src/api/guild/music/`): library upload/list/update/delete, playlists, and the
+  per-channel playback session (KV, per-channel lock, revisioned, lazily fast-forwarded), with
+  `MUSIC_STATE_UPDATE` / `MUSIC_LIBRARY_UPDATE` fan-out through the gateway. Instance toggle
+  `feature_guild_music` and limits `max_music_tracks_per_guild` / `max_music_track_duration_ms`.
+- **Media proxy**: new `music-tracks/` path (mp3, ogg, m4a, wav, flac) with range requests.
+- **Client**: `MusicPlaybackEngine` (one streaming `<audio>`, local volume default 10% + mute, drift
+  correction, preload of the next track, autoplay-blocked prompt), `MusicSession` store, gateway handlers,
+  Music button + popover in the voice bar (now playing, transport, repeat/shuffle, library, upload).
+- **Tests**: 20 session-service tests (position math, pause/resume, seek clamp, repeat modes, ended-report
+  dedupe, late joiner fast-forward, permissions, rate limit), 10 engine tests, 2 media-proxy path tests.
+- **Live checks**: scripted gateway client joined a real LiveKit room and received six ordered
+  `MUSIC_STATE_UPDATE` events; a headless browser joined voice, played a track at 10% volume, paused and
+  resumed at the right position, uploaded through the file picker, and stopped.
+
+Known gaps and deliberate shortcuts (all small, none blocking):
+
+- **Permission**: playback control reuses `USE_SOUNDBOARD`; the `CONTROL_MUSIC` bit from the design is not
+  added yet (it needs the permission label/editor/i18n ripple the soundboard permission had).
+- **Errors**: validation errors reuse the soundboard codes, so messages say "sound" where they mean "track".
+- **Not built yet**: guild music settings + a Music tab in community settings, audit-log entries, a playlist
+  editor UI (the API exists), a seek bar, per-guild limits below the instance ceiling.
+- **Not regenerated**: OpenAPI json/docs, and the 33 i18n catalogs (new strings fall back to English).
+- **Clock sync** uses the learned offset from each event and ignores one-way latency (tens of ms); a
+  measured round trip from the REST calls would tighten it.
+- **UX nits**: the headphones icon can be mistaken for deafen; `repeat` carries over between `play` calls.
+- **Dev-env**: local LiveKit has no webhook, so a voice state is only confirmed if the test script posts a
+  signed `participant_joined`. The e2e and browser scripts live outside the repo in WSL `~/lk-test`.
+
