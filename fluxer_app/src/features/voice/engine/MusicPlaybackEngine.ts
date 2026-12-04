@@ -15,6 +15,10 @@ const DRIFT_CHECK_INTERVAL_MS = 2000;
 const END_REPORT_JITTER_MS = 400;
 const CLOCK_BLEND = 0.3;
 const CLOCK_RESET_THRESHOLD_MS = 2000;
+const END_REPORT_RETRY_MS = 1500;
+const END_REPORT_MAX_ATTEMPTS = 4;
+// A new revision of the current track that is further than this from its end means it restarted (repeat one).
+const END_RESET_MARGIN_MS = 3000;
 
 type AudioWithSink = HTMLAudioElement & {setSinkId?: (sinkId: string) => Promise<void>};
 
@@ -40,6 +44,7 @@ export function musicGainFromPercent(percent: number): number {
 class MusicPlaybackEngine {
 	private audio: AudioWithSink | null = null;
 	private preloadAudio: HTMLAudioElement | null = null;
+	private preloadTrackId: string | null = null;
 	private currentTrackId: string | null = null;
 	private clockOffsetMs: number | null = null;
 	private lastRevision = -1;
@@ -115,6 +120,13 @@ class MusicPlaybackEngine {
 		this.learnClock(state, Date.now());
 		MusicSession.setState(state);
 		const current = state.current_track;
+		if (current && state.status === 'playing' && this.reportedEndForTrack === current.id) {
+			// The same track again with a fresh revision and nowhere near its end: it restarted (repeat one,
+			// or repeat all on a single track), so its next ending must be reported again.
+			if (this.expectedPositionMs(state) < current.duration_ms - END_RESET_MARGIN_MS) {
+				this.reportedEndForTrack = null;
+			}
+		}
 		if (state.status === 'stopped' || !current) {
 			this.stopAudio();
 			return;
@@ -197,12 +209,27 @@ class MusicPlaybackEngine {
 
 	private preloadNext(state: MusicStateResponse): void {
 		const next = state.next_track;
-		if (!next || next.id === state.current_track?.id) return;
-		if (this.preloadAudio?.src === next.url) return;
+		if (!next || next.id === state.current_track?.id) {
+			this.releasePreload();
+			return;
+		}
+		if (this.preloadTrackId === next.id) return;
+		this.releasePreload();
 		const preload = new Audio();
 		preload.preload = 'auto';
 		preload.src = next.url;
 		this.preloadAudio = preload;
+		this.preloadTrackId = next.id;
+	}
+
+	/** Stops a preload download and lets go of its socket and buffer. */
+	private releasePreload(): void {
+		if (this.preloadAudio) {
+			this.preloadAudio.removeAttribute('src');
+			this.preloadAudio.load();
+		}
+		this.preloadAudio = null;
+		this.preloadTrackId = null;
 	}
 
 	private handleEnded(): void {
@@ -211,11 +238,32 @@ class MusicPlaybackEngine {
 		const channelId = MediaEngine.channelId;
 		if (!state || !trackId || !channelId || this.reportedEndForTrack === trackId) return;
 		this.reportedEndForTrack = trackId;
-		const delay = Math.random() * END_REPORT_JITTER_MS;
+		this.reportEnd(channelId, trackId, 0);
+	}
+
+	/**
+	 * Tells the server this track ended. The first attempt is jittered so a room of listeners does not all
+	 * ask at once (the server only advances once); a failed request, or a server that does not think the track
+	 * is over yet, is retried a few times before giving up.
+	 */
+	private reportEnd(channelId: string, trackId: string, attempt: number): void {
+		const delay = attempt === 0 ? Math.random() * END_REPORT_JITTER_MS : END_REPORT_RETRY_MS;
 		setTimeout(() => {
+			if (this.currentTrackId !== trackId || MediaEngine.channelId !== channelId) return;
 			GuildMusicCommands.next(channelId, trackId)
-				.then((fresh) => this.applyState(fresh))
-				.catch((error) => logger.debug('Music end-of-track report failed', {error}));
+				.then((fresh) => {
+					const stillOnTrack = fresh.current_track?.id === trackId && fresh.status === 'playing';
+					this.applyState(fresh);
+					if (stillOnTrack && this.currentTrackId === trackId && attempt + 1 < END_REPORT_MAX_ATTEMPTS) {
+						// The server did not advance (its idea of the track length is longer than the audio): ask again.
+						this.reportEnd(channelId, trackId, attempt + 1);
+					}
+				})
+				.catch((error) => {
+					logger.debug('Music end-of-track report failed', {error, attempt});
+					if (attempt + 1 < END_REPORT_MAX_ATTEMPTS) this.reportEnd(channelId, trackId, attempt + 1);
+					else if (this.currentTrackId === trackId) this.reportedEndForTrack = null;
+				});
 		}, delay);
 	}
 
@@ -243,6 +291,7 @@ class MusicPlaybackEngine {
 		}
 		this.currentTrackId = null;
 		this.reportedEndForTrack = null;
+		this.releasePreload();
 		if (this.driftTimer != null) {
 			clearInterval(this.driftTimer);
 			this.driftTimer = null;
@@ -256,7 +305,7 @@ class MusicPlaybackEngine {
 		this.lastRevision = -1;
 		this.lastChannelId = null;
 		this.clockOffsetMs = null;
-		this.preloadAudio = null;
+		this.releasePreload();
 		MusicSession.setState(null);
 		MusicSession.setNeedsInteraction(false);
 	}

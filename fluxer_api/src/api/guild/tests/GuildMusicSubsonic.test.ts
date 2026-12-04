@@ -20,16 +20,16 @@ function jsonResponse(payload: Record<string, unknown>): Response {
 
 describe('MusicStreamToken', () => {
 	it('round-trips the item id for the matching kind', () => {
-		const token = createMusicStreamToken(SECRET, 'stream', 'song-1');
-		expect(verifyMusicStreamToken(SECRET, token, 'stream')).toBe('song-1');
+		const token = createMusicStreamToken(SECRET, 'stream', 'song-1', '42');
+		expect(verifyMusicStreamToken(SECRET, token, 'stream')).toEqual({id: 'song-1', guildId: '42'});
 	});
 
 	it('rejects a different kind, a different secret and a tampered body', () => {
-		const token = createMusicStreamToken(SECRET, 'stream', 'song-1');
+		const token = createMusicStreamToken(SECRET, 'stream', 'song-1', '42');
 		expect(verifyMusicStreamToken(SECRET, token, 'cover')).toBeNull();
 		expect(verifyMusicStreamToken('other-secret', token, 'stream')).toBeNull();
 		const [body, signature] = token.split('.');
-		const forged = Buffer.from(JSON.stringify({k: 'stream', id: 'song-2', exp: Date.now() + 1e9})).toString(
+		const forged = Buffer.from(JSON.stringify({k: 'stream', id: 'song-2', g: '42', exp: Date.now() + 1e9})).toString(
 			'base64url',
 		);
 		expect(body).not.toBe(forged);
@@ -38,11 +38,38 @@ describe('MusicStreamToken', () => {
 
 	it('rejects expired and malformed tokens', () => {
 		const now = 1_000_000;
-		const token = createMusicStreamToken(SECRET, 'cover', 'cover-1', now, 1000);
-		expect(verifyMusicStreamToken(SECRET, token, 'cover', now + 999)).toBe('cover-1');
+		const token = createMusicStreamToken(SECRET, 'cover', 'cover-1', '42', now, 1000);
+		expect(verifyMusicStreamToken(SECRET, token, 'cover', now + 999)).toEqual({id: 'cover-1', guildId: '42'});
 		expect(verifyMusicStreamToken(SECRET, token, 'cover', now + 1000)).toBeNull();
 		expect(verifyMusicStreamToken(SECRET, 'not-a-token', 'cover')).toBeNull();
 		expect(verifyMusicStreamToken(SECRET, 'a.b.c', 'cover')).toBeNull();
+	});
+});
+
+describe('MusicStreamToken binding', () => {
+	it('carries the guild it was issued for and rejects a token whose body names another guild', () => {
+		const token = createMusicStreamToken(SECRET, 'stream', 'song-1', '42');
+		const [, signature] = token.split('.');
+		const other = Buffer.from(JSON.stringify({k: 'stream', id: 'song-1', g: '43', exp: Date.now() + 1e9})).toString(
+			'base64url',
+		);
+		expect(verifyMusicStreamToken(SECRET, `${other}.${signature}`, 'stream')).toBeNull();
+	});
+
+	it('is domain separated: a plain HMAC of the body (as the media proxy would sign) is not accepted', () => {
+		const body = Buffer.from(JSON.stringify({k: 'stream', id: 'song-1', g: '42', exp: Date.now() + 1e9})).toString(
+			'base64url',
+		);
+		const plain = crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
+		expect(verifyMusicStreamToken(SECRET, `${body}.${plain}`, 'stream')).toBeNull();
+	});
+
+	it('rejects a token without a numeric guild id', () => {
+		const body = Buffer.from(JSON.stringify({k: 'stream', id: 'song-1', g: 'abc', exp: Date.now() + 1e9})).toString(
+			'base64url',
+		);
+		const signature = crypto.createHmac('sha256', SECRET).update(`fluxer:music-stream:v1:${body}`).digest('base64url');
+		expect(verifyMusicStreamToken(SECRET, `${body}.${signature}`, 'stream')).toBeNull();
 	});
 });
 
@@ -127,5 +154,22 @@ describe('SubsonicClient', () => {
 		const [url, init] = fetchMock.mock.calls[0] as unknown as [string, {headers: Record<string, string>}];
 		expect(new URL(url).searchParams.get('id')).toBe('s1');
 		expect(init.headers['Range']).toBe('bytes=100-');
+	});
+
+	it('maps an unreachable server, an HTML error page and a non-200 to a 502-style error', async () => {
+		const down = vi.fn(async () => {
+			throw new Error('connect ECONNREFUSED');
+		});
+		await expect(new SubsonicClient(config(), down as unknown as typeof fetch).getSong('x')).rejects.toMatchObject({
+			status: 502,
+		});
+		const html = vi.fn(async () => new Response('<html>Bad gateway</html>', {status: 200}));
+		await expect(new SubsonicClient(config(), html as unknown as typeof fetch).getSong('x')).rejects.toMatchObject({
+			status: 502,
+		});
+		const notOk = vi.fn(async () => new Response('nope', {status: 503}));
+		await expect(new SubsonicClient(config(), notOk as unknown as typeof fetch).getSong('x')).rejects.toMatchObject({
+			status: 502,
+		});
 	});
 });

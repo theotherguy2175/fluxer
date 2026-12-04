@@ -236,3 +236,42 @@ Songs can be added to a guild library straight from a Navidrome (Subsonic API) s
 - Re-check `ChannelConstants.ts` after each upstream merge: bit 55 is free upstream so far (`CLAUDE.md` tracks ours).
 - What the permission does **not** cover: uploading songs (Create Expressions), deleting others' songs (Manage
   Expressions), and Navidrome (set per community under Integrations, *Music*).
+
+## Code review of this branch (2026-12-04) and what changed
+
+An independent review (`/code-review high`) of the eight feature commits raised ten findings. Each was checked against
+the code; nine were real and are fixed, with tests. One more bug surfaced while writing the tests.
+
+Fixed:
+- **Session lock**: it had a 3 s TTL and was deleted unconditionally, so a slow command could release someone else's
+  lock. It is now 10 s, owned by a random token, and only released by its owner. Source resolution and track-id
+  validation (Navidrome calls, row writes, a read per track) now happen *before* the lock; the broadcast goes to all
+  listeners in parallel instead of one after another.
+- **Repeat one stalled after one repeat**: the client remembered "end already reported" per track id and never
+  cleared it when the same track restarted. It now clears it for any new revision that is not near the track's end.
+  A failed report, or a server that does not yet think the track is over, is retried up to four times.
+- **Queue stalls when nobody can control**: a track-ended report (`POST .../next` with `expected_track_id`) only needs
+  the caller to be in the channel; skipping, pausing and the rest still need `CONTROL_MUSIC`.
+- **Signed stream URLs**: the token now names the guild it was issued for, uses its own signing domain (not a bare
+  HMAC of the media-proxy secret), and the proxy refuses it the moment that guild no longer has Navidrome on. Verified
+  live: 206 while on, 404 after the community switches it off, 206 again after switching it back on.
+- **Queue-only Navidrome rows**: they are deleted after 7 days, can no longer be put in a community playlist, and
+  explicit `track_ids` can no longer reach them (only ids the server resolved from sources can), so they cannot be
+  used to bypass the add permission.
+- **Duplicate-upload rollback** no longer deletes the shared object that another track still uses.
+- **Proxy**: a range past the end returns 416 instead of 404, unused upstream bodies are cancelled, a Subsonic error
+  sent with HTTP 200 is never relayed as audio, and an unreachable or invalid Navidrome is a 502 (`SubsonicError` is
+  now a `BadGatewayError`).
+- **`next_track`** is empty at the end of a queue with repeat off (it used to point at track one), and the client
+  frees preload downloads and no longer re-creates the preload every time the signed URL rotates.
+- **Reconcile after a long idle**: a repeat-one or repeat-all session that nobody heard for hours used to replay one
+  track at a time with a database read each, and could still report a position past the end. It is now modular
+  arithmetic with one duration lookup per track.
+- A misplaced soundboard comment above the music rate limits.
+
+Known and not fixed:
+- A session is not cleared when the last listener leaves, so for up to 12 h the next person to join an empty channel
+  can hear music start mid-song. The clean fix is a hook on voice-state leave; a heuristic on "caller is alone" would
+  stop a solo listener's music after a reconnect.
+- If a file's real length is more than 2.5 s shorter than its stored duration (bad tags), the server will not accept
+  the end-of-track report; the client retries but the queue can still stall until someone skips.

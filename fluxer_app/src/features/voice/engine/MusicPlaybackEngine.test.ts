@@ -210,6 +210,66 @@ describe('MusicPlaybackEngine', () => {
 		expect(GuildMusicCommands.next).toHaveBeenCalledWith('channel-1', 't1');
 	});
 
+	it('reports the end again when the same track restarts (repeat one)', () => {
+		vi.useFakeTimers();
+		MusicPlaybackEngine.applyState(makeState({revision: 200, repeat: 'one', next_track: null}));
+		mainAudio().emit('ended');
+		vi.advanceTimersByTime(1_000);
+		expect(GuildMusicCommands.next).toHaveBeenCalledTimes(1);
+		MusicPlaybackEngine.applyState(
+			makeState({revision: 201, repeat: 'one', next_track: null, position_ms: 0, server_time_ms: Date.now()}),
+		);
+		mainAudio().emit('ended');
+		vi.advanceTimersByTime(1_000);
+		expect(GuildMusicCommands.next).toHaveBeenCalledTimes(2);
+	});
+
+	it('retries a failed end-of-track report', async () => {
+		vi.useFakeTimers();
+		vi.mocked(GuildMusicCommands.next).mockRejectedValueOnce(new Error('boom'));
+		MusicPlaybackEngine.applyState(makeState({revision: 210}));
+		mainAudio().emit('ended');
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(GuildMusicCommands.next).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(GuildMusicCommands.next).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not restart the preload when only the signed url of the next track changes', () => {
+		MusicPlaybackEngine.applyState(makeState({revision: 220}));
+		const before = FakeAudio.instances.length;
+		const rotated = makeState({revision: 221});
+		if (rotated.next_track)
+			rotated.next_track = {...rotated.next_track, url: 'https://example.invalid/t2.mp3?token=new'};
+		MusicPlaybackEngine.applyState(rotated);
+		expect(FakeAudio.instances.length).toBe(before);
+	});
+
+	it('frees the preload download when the next track changes and when playback stops', () => {
+		MusicPlaybackEngine.applyState(makeState({revision: 230}));
+		const preload = FakeAudio.instances.find((audio) => audio.src === 'https://example.invalid/t2.mp3');
+		expect(preload).toBeDefined();
+		MusicPlaybackEngine.applyState(
+			makeState({
+				revision: 231,
+				next_track: {
+					id: 't3',
+					name: 'Song Three',
+					artist: null,
+					duration_ms: 1000,
+					content_type: 'audio/mpeg',
+					url: 'https://example.invalid/t3.mp3',
+				},
+			}),
+		);
+		expect(preload?.src).toBe('');
+		const second = FakeAudio.instances.find((audio) => audio.src === 'https://example.invalid/t3.mp3');
+		MusicPlaybackEngine.applyState(
+			makeState({revision: 232, status: 'stopped', current_track: null, next_track: null}),
+		);
+		expect(second?.src).toBe('');
+	});
+
 	it('preloads the next track so the transition has no gap', () => {
 		MusicPlaybackEngine.applyState(makeState({revision: 80}));
 		const sources = FakeAudio.instances.map((audio) => audio.src);

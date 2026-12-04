@@ -56,6 +56,10 @@ import type {SubsonicSong} from './subsonic/SubsonicClient';
 import {createMusicStreamToken} from './subsonic/MusicStreamToken';
 import {isSubsonicAvailableFor, requireSubsonicClient} from './subsonic/SubsonicProvider';
 
+// Queue-only Navidrome rows older than this are removed. A session lives at most 12 h per activity.
+const QUEUE_ROW_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const QUEUE_ROW_GC_BATCH = 200;
+
 interface UploadMusicTrackParams {
 	userId: UserID;
 	guildId: GuildID;
@@ -124,7 +128,12 @@ export class GuildMusicService {
 
 	cdnUrlFor(track: GuildMusicTrack): string {
 		if (isMusicSubsonicSource(track.source)) {
-			const token = createMusicStreamToken(Config.mediaProxy.secretKey, 'stream', track.sourceRef ?? track.hash);
+			const token = createMusicStreamToken(
+				Config.mediaProxy.secretKey,
+				'stream',
+				track.sourceRef ?? track.hash,
+				track.guildId.toString(),
+			);
 			return `${Config.endpoints.apiPublic}/music/stream/${token}`;
 		}
 		return `${Config.endpoints.media}/${MUSIC_TRACK_PATH_PREFIX}/${track.guildId}/${track.hash}.${track.extension}`;
@@ -230,6 +239,8 @@ export class GuildMusicService {
 		const hash = crypto.createHash('md5').update(bytes).digest('hex').slice(0, 16);
 		const contentType = MUSIC_TRACK_EXT_TO_MIME[extension];
 		const s3Key = this.s3KeyFor(guildId, hash, extension);
+		// An identical upload shares this object with an existing track, so a rollback must leave it alone.
+		const keyInUse = existing.some((track) => track.hash === hash && track.extension === extension);
 		try {
 			await this.storageService.uploadObject({
 				bucket: Config.s3.buckets.cdn,
@@ -261,7 +272,9 @@ export class GuildMusicService {
 			await this.repository.upsertTrack(track);
 		} catch (error) {
 			Logger.error({error, guildId: guildId.toString(), s3Key}, 'Failed to persist music track; rolling back S3');
-			await this.storageService.deleteObject(Config.s3.buckets.cdn, s3Key).catch(() => {});
+			if (!keyInUse) {
+				await this.storageService.deleteObject(Config.s3.buckets.cdn, s3Key).catch(() => {});
+			}
 			throw error;
 		}
 		const users = await this.resolveUsers([track], requestCache);
@@ -350,6 +363,28 @@ export class GuildMusicService {
 	/** Tracks a member can see and that count toward the library limit (queue-only Navidrome rows are hidden). */
 	private libraryTracks(tracks: ReadonlyArray<GuildMusicTrack>): Array<GuildMusicTrack> {
 		return tracks.filter((track) => track.source !== MUSIC_SOURCE_SUBSONIC_STREAM);
+	}
+
+	/**
+	 * Keeps only ids that exist, in order, as strings. Explicit lists must not reach queue-only Navidrome rows
+	 * (they bypass the add permission); only ids the server itself produced from sources may.
+	 */
+	async filterPlayableTrackIds(
+		guildId: GuildID,
+		ids: ReadonlyArray<MusicTrackID>,
+		allowQueueOnly: boolean,
+	): Promise<Array<string>> {
+		const tracks = await this.repository.listTracks(guildId);
+		const playable = new Set(
+			(allowQueueOnly ? tracks : this.libraryTracks(tracks)).map((track) => track.trackId.toString()),
+		);
+		return ids.map((id) => id.toString()).filter((id) => playable.has(id));
+	}
+
+	/** Whether Navidrome is currently usable for the guild: instance on, guild allowed, community switch on. */
+	async isNavidromeActiveForGuild(guildId: GuildID): Promise<boolean> {
+		if (!this.instanceLimits().enabled || !isSubsonicAvailableFor(guildId)) return false;
+		return (await this.loadNavidromeSettings(guildId)).enabled;
 	}
 
 	/** Navidrome must be on for the guild and the user must hold the community's chosen permission. */
@@ -466,8 +501,16 @@ export class GuildMusicService {
 		userId: UserID,
 		songs: ReadonlyArray<SubsonicSong>,
 	): Promise<Array<GuildMusicTrack>> {
+		const all = await this.repository.listTracks(guildId);
+		const cutoff = Date.now() - QUEUE_ROW_MAX_AGE_MS;
+		const stale = all
+			.filter((track) => track.source === MUSIC_SOURCE_SUBSONIC_STREAM && track.createdAt.getTime() < cutoff)
+			.slice(0, QUEUE_ROW_GC_BATCH);
+		for (const track of stale) await this.repository.deleteTrack(guildId, track.trackId);
+		const staleIds = new Set(stale.map((track) => track.trackId.toString()));
 		const bySongId = new Map(
-			(await this.repository.listTracks(guildId))
+			all
+				.filter((track) => !staleIds.has(track.trackId.toString()))
 				.filter((track) => isMusicSubsonicSource(track.source) && track.sourceRef)
 				.map((track) => [track.sourceRef, track]),
 		);
@@ -647,7 +690,7 @@ export class GuildMusicService {
 		trackIds: ReadonlyArray<MusicTrackID>,
 	): Promise<Array<MusicTrackID>> {
 		if (trackIds.length === 0) return [];
-		const known = new Set((await this.repository.listTracks(guildId)).map((track) => track.trackId));
+		const known = new Set(this.libraryTracks(await this.repository.listTracks(guildId)).map((track) => track.trackId));
 		for (const trackId of trackIds) {
 			if (!known.has(trackId)) {
 				throw InputValidationError.fromCode('track_ids', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);

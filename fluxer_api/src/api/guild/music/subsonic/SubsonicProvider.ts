@@ -36,14 +36,14 @@ export function requireSubsonicClient(guildId: GuildID): SubsonicClient {
 	return client;
 }
 
-export function subsonicCoverUrl(coverArtId: string | null): string | null {
+export function subsonicCoverUrl(coverArtId: string | null, guildId: {toString(): string}): string | null {
 	if (!coverArtId) return null;
-	const token = createMusicStreamToken(Config.mediaProxy.secretKey, 'cover', coverArtId);
+	const token = createMusicStreamToken(Config.mediaProxy.secretKey, 'cover', coverArtId, guildId.toString());
 	return `${Config.endpoints.apiPublic}/music/cover/${token}`;
 }
 
 /** Cover art for a stored track; only Navidrome tracks have any (a song id works as a cover id). */
 export function musicTrackCoverUrl(track: GuildMusicTrack): string | null {
 	if (!isMusicSubsonicSource(track.source)) return null;
-	return subsonicCoverUrl(track.sourceRef ?? track.hash);
+	return subsonicCoverUrl(track.sourceRef ?? track.hash, track.guildId);
 }

@@ -94,6 +94,9 @@ describe('GuildMusicService.resolveSources', () => {
 				version: 1,
 			}),
 			upsertTrack,
+			deleteTrack: vi.fn(async (_guild: unknown, id: bigint) => {
+				rows = rows.filter((row) => row.trackId !== id);
+			}),
 		};
 		const gateway = {
 			getGuildData: async () => ({}),
@@ -172,5 +175,32 @@ describe('GuildMusicService.resolveSources', () => {
 		);
 		const ids = await service.resolveSources(USER, GUILD, [{type: 'library'}]);
 		expect(ids).toHaveLength(MUSIC_MAX_QUEUE_LENGTH);
+	});
+
+	it('keeps queue-only Navidrome rows out of explicit track lists but allows them for sources', async () => {
+		rows = [track(1n, MUSIC_SOURCE_UPLOAD), track(2n, MUSIC_SOURCE_SUBSONIC_STREAM, 'n1')];
+		const ids = [createMusicTrackID(1n), createMusicTrackID(2n)];
+		expect(await service.filterPlayableTrackIds(GUILD, ids, false)).toEqual(['1']);
+		expect(await service.filterPlayableTrackIds(GUILD, ids, true)).toEqual(['1', '2']);
+	});
+
+	it('removes old queue-only rows and recreates the song if it is needed again', async () => {
+		const old = track(5n, MUSIC_SOURCE_SUBSONIC_STREAM, 'n-old');
+		rows = [
+			new GuildMusicTrack({...old.toRow(), created_at: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)}),
+			new GuildMusicTrack({...track(6n, MUSIC_SOURCE_SUBSONIC_STREAM, 'n-fresh').toRow(), created_at: new Date()}),
+		];
+		fakeClient.randomSongs.mockResolvedValue([song('n-old'), song('n-fresh')]);
+		const ids = await service.resolveSources(USER, GUILD, [{type: 'navidrome_library'}]);
+		expect(ids.map(String)).toContain('6');
+		expect(ids.map(String)).not.toContain('5');
+		expect(rows.some((row) => row.trackId === createMusicTrackID(5n))).toBe(false);
+		expect(rows.filter((row) => row.sourceRef === 'n-old')).toHaveLength(1);
+	});
+
+	it('stops treating Navidrome as active the moment the community turns it off', async () => {
+		expect(await service.isNavidromeActiveForGuild(GUILD)).toBe(true);
+		navidromeEnabled = false;
+		expect(await service.isNavidromeActiveForGuild(GUILD)).toBe(false);
 	});
 });

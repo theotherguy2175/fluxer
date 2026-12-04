@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from 'node:crypto';
+import {BadGatewayError} from '@fluxer/errors/src/domains/core/BadGatewayError';
 
 export interface SubsonicConfig {
 	baseUrl: string;
@@ -37,12 +38,10 @@ export interface SubsonicPlaylist {
 	coverArt: string | null;
 }
 
-export class SubsonicError extends Error {
-	constructor(
-		message: string,
-		readonly status: number,
-	) {
-		super(message);
+/** Navidrome is unreachable or answered with something we cannot use: the caller sees a 502. */
+export class SubsonicError extends BadGatewayError {
+	constructor(message: string) {
+		super({message});
 	}
 }
 
@@ -136,15 +135,23 @@ export class SubsonicClient {
 	}
 
 	private async call(endpoint: string, params: Record<string, string | number> = {}): Promise<RawRecord> {
-		const response = await this.fetchImpl(this.url(endpoint, params), {
-			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-		});
-		if (!response.ok) throw new SubsonicError(`Navidrome responded ${response.status}`, 502);
-		const body = (await response.json()) as {'subsonic-response'?: RawRecord};
+		let response: Response;
+		try {
+			response = await this.fetchImpl(this.url(endpoint, params), {signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+		} catch {
+			throw new SubsonicError('Navidrome could not be reached');
+		}
+		if (!response.ok) throw new SubsonicError(`Navidrome responded ${response.status}`);
+		let body: {'subsonic-response'?: RawRecord};
+		try {
+			body = (await response.json()) as {'subsonic-response'?: RawRecord};
+		} catch {
+			throw new SubsonicError('Navidrome sent a response that is not valid');
+		}
 		const payload = body['subsonic-response'];
 		if (!payload || payload['status'] !== 'ok') {
 			const error = payload?.['error'] as {message?: string} | undefined;
-			throw new SubsonicError(error?.message ?? 'Navidrome request failed', 502);
+			throw new SubsonicError(error?.message ?? 'Navidrome request failed');
 		}
 		return payload;
 	}

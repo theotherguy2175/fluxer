@@ -25,9 +25,9 @@ const DURATIONS = new Map<bigint, number>([
 	[103n, 45_000],
 ]);
 
-function createKv(): IKVProvider {
+function createKv(): {kv: IKVProvider; store: Map<string, string>} {
 	const store = new Map<string, string>();
-	return {
+	const kv = {
 		get: async (key: string) => store.get(key) ?? null,
 		setex: async (key: string, _ttl: number, value: string) => {
 			store.set(key, value);
@@ -42,6 +42,7 @@ function createKv(): IKVProvider {
 			return keys.length;
 		},
 	} as unknown as IKVProvider;
+	return {kv, store};
 }
 
 function createHarness(voiceUserIds: Array<string> = ['1', '2']) {
@@ -71,22 +72,29 @@ function createHarness(voiceUserIds: Array<string> = ['1', '2']) {
 				user: null,
 			};
 		}),
+		filterPlayableTrackIds: vi.fn(async (_guildId: bigint, ids: Array<bigint>, _allowQueueOnly: boolean) =>
+			ids.filter((id) => DURATIONS.has(id)).map((id) => id.toString()),
+		),
+		resolveSources: vi.fn(async () => [T1, T2]),
 		getPlaylist: vi.fn(async (_guildId: bigint, playlistId: bigint) =>
 			playlistId === 900n ? {trackIds: [T1, T2, T3]} : null,
 		),
 	};
 	const channelRepository = {findUnique: vi.fn(async () => ({guildId: GUILD}))};
 	const rateLimitService = {checkLimit: vi.fn(async () => ({allowed: true}))};
+	const {kv, store} = createKv();
 	const service = new GuildMusicSessionService(
 		musicService as never,
 		gateway as never,
 		channelRepository as never,
-		createKv(),
+		kv,
 		rateLimitService as never,
 		() => nowMs,
 	);
 	return {
 		service,
+		musicService,
+		kvStore: store,
 		dispatched,
 		rateLimitService,
 		gateway,
@@ -282,6 +290,80 @@ describe('GuildMusicSessionService', () => {
 		);
 		expect(asked).toContain(Permissions.CONTROL_MUSIC);
 		expect(asked).not.toContain(Permissions.USE_SOUNDBOARD);
+	});
+
+	it('does not delete a lock that expired and was taken over by another command', async () => {
+		const lockKey = `music:lock:${CHANNEL}`;
+		h.musicService.getTrackEntry.mockImplementationOnce(async () => {
+			h.kvStore.set(lockKey, 'someone-else');
+			return null;
+		});
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]});
+		expect(h.kvStore.get(lockKey)).toBe('someone-else');
+	});
+
+	it('releases its own lock after a normal command', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]});
+		expect(h.kvStore.has(`music:lock:${CHANNEL}`)).toBe(false);
+	});
+
+	it('reports no next track at the end of the queue unless repeat will wrap or replay', async () => {
+		const last = await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2], startIndex: 1});
+		expect(last.next_track).toBeNull();
+		const wrapped = await h.service.update(ALICE, CHANNEL, {repeat: 'all'});
+		expect(wrapped.next_track?.id).toBe(T1.toString());
+		const again = await h.service.update(ALICE, CHANNEL, {repeat: 'one'});
+		expect(again.next_track?.id).toBe(T2.toString());
+	});
+
+	it('lets any listener report that a track ended, but not skip, without the Control Music permission', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2]});
+		h.advance(61_000);
+		h.gateway.checkPermission.mockResolvedValue(false);
+		const advanced = await h.service.next(BOB, CHANNEL, T1);
+		expect(advanced.current_track?.id).toBe(T2.toString());
+		await expect(h.service.next(BOB, CHANNEL)).rejects.toThrow();
+		await expect(h.service.pause(BOB, CHANNEL)).rejects.toThrow();
+	});
+
+	it('only lets sources reach queue-only rows, never an explicit track list', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]});
+		expect(h.musicService.filterPlayableTrackIds).toHaveBeenLastCalledWith(GUILD, [T1], false);
+		await h.service.play({userId: ALICE, channelId: CHANNEL, sources: [{type: 'library'}]});
+		expect(h.musicService.filterPlayableTrackIds).toHaveBeenLastCalledWith(GUILD, [T1, T2], true);
+	});
+
+	it('resolves sources before taking the lock', async () => {
+		const lockKey = `music:lock:${CHANNEL}`;
+		let lockHeldDuringResolve = true;
+		h.musicService.resolveSources.mockImplementationOnce(async () => {
+			lockHeldDuringResolve = h.kvStore.has(lockKey);
+			return [T1];
+		});
+		await h.service.play({userId: ALICE, channelId: CHANNEL, sources: [{type: 'navidrome_library'}]});
+		expect(lockHeldDuringResolve).toBe(false);
+	});
+
+	it('looks a track duration up once however many repeats a late joiner missed', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T2], repeat: 'one'});
+		h.musicService.getTrackEntry.mockClear();
+		h.advance(24 * 60 * 60 * 1000);
+		const state = await h.service.getState(BOB, CHANNEL);
+		expect(state.status).toBe('playing');
+		expect(state.position_ms).toBeLessThan(30_000);
+		expect(h.musicService.getTrackEntry.mock.calls.length).toBeLessThan(8);
+	});
+
+	it('keeps a repeat-all queue on the right track and position after a very long idle', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2, T3], repeat: 'all'});
+		const lap = 60_000 + 30_000 + 45_000;
+		h.musicService.getTrackEntry.mockClear();
+		h.advance(1000 * lap + 70_000);
+		const state = await h.service.getState(BOB, CHANNEL);
+		expect(state.status).toBe('playing');
+		expect(state.index).toBe(1);
+		expect(state.position_ms).toBe(10_000);
+		expect(h.musicService.getTrackEntry.mock.calls.length).toBeLessThan(12);
 	});
 
 	it('applies the per-user command rate limit', async () => {

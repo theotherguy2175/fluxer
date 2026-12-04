@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {randomUUID} from 'node:crypto';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {
 	MUSIC_DEFAULT_MAX_COMMANDS_PER_SECOND,
@@ -32,7 +33,7 @@ import {musicTrackCoverUrl} from './subsonic/SubsonicProvider';
 
 const SESSION_KEY_PREFIX = 'music:session:';
 const LOCK_KEY_PREFIX = 'music:lock:';
-const LOCK_TTL_SECONDS = 3;
+const LOCK_TTL_SECONDS = 10;
 const LOCK_ATTEMPTS = 20;
 const LOCK_RETRY_MS = 50;
 const END_OF_TRACK_TOLERANCE_MS = 2500;
@@ -131,14 +132,22 @@ export class GuildMusicSessionService {
 		await this.kv.setex(this.sessionKey(channelId), MUSIC_SESSION_TTL_SECONDS, JSON.stringify(session));
 	}
 
+	/** Releases the lock only if it is still ours: an expired lock may already belong to someone else. */
+	private async releaseLock(lockKey: string, token: string): Promise<void> {
+		try {
+			if ((await this.kv.get(lockKey)) === token) await this.kv.del(lockKey);
+		} catch {}
+	}
+
 	private async withLock<T>(channelId: ChannelID, fn: () => Promise<T>): Promise<T> {
 		const lockKey = `${LOCK_KEY_PREFIX}${channelId}`;
+		const token = randomUUID();
 		for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt++) {
-			if (await this.kv.setnx(lockKey, '1', LOCK_TTL_SECONDS)) {
+			if (await this.kv.setnx(lockKey, token, LOCK_TTL_SECONDS)) {
 				try {
 					return await fn();
 				} finally {
-					await this.kv.del(lockKey).catch(() => {});
+					await this.releaseLock(lockKey, token);
 				}
 			}
 			await sleep(LOCK_RETRY_MS);
@@ -184,7 +193,7 @@ export class GuildMusicSessionService {
 		return [...new Set(voiceStates.map((state) => state.userId))];
 	}
 
-	private async assertCanControl(userId: UserID, channelId: ChannelID): Promise<GuildID> {
+	private async assertCanControl(userId: UserID, channelId: ChannelID, requireControl = true): Promise<GuildID> {
 		this.musicService.assertEnabled();
 		await this.assertWithinCommandRate(userId, channelId);
 		const guildId = await this.resolveChannel(channelId);
@@ -192,12 +201,14 @@ export class GuildMusicSessionService {
 		if (!voiceUserIds.includes(userId.toString())) {
 			throw InputValidationError.fromCode('channel_id', ValidationErrorCodes.USER_NOT_IN_CHANNEL);
 		}
-		await requirePermission(this.gatewayService, {
-			guildId,
-			userId,
-			channelId,
-			permission: Permissions.CONTROL_MUSIC,
-		});
+		if (requireControl) {
+			await requirePermission(this.gatewayService, {
+				guildId,
+				userId,
+				channelId,
+				permission: Permissions.CONTROL_MUSIC,
+			});
+		}
 		return guildId;
 	}
 
@@ -230,22 +241,41 @@ export class GuildMusicSessionService {
 	 */
 	private async reconcile(guildId: GuildID, session: StoredSession, nowMs: number): Promise<StoredSession> {
 		let state = session;
+		const durations = new Map<string, number | null>();
+		const durationOf = async (trackId: string): Promise<number | null> => {
+			if (!durations.has(trackId)) durations.set(trackId, await this.trackDuration(guildId, trackId));
+			return durations.get(trackId) ?? null;
+		};
+		let advances = 0;
 		for (let guard = 0; guard < MUSIC_MAX_QUEUE_LENGTH + 2; guard++) {
 			if (state.status !== 'playing') return state;
 			const trackId = state.queue[state.index];
 			if (!trackId) return {...state, status: 'stopped', positionMs: 0, atMs: nowMs};
-			const duration = await this.trackDuration(guildId, trackId);
+			const duration = await durationOf(trackId);
 			if (duration == null) {
 				const advanced = this.advance(state, nowMs, nowMs, true);
 				if (advanced === state) return {...state, status: 'stopped', positionMs: 0, atMs: nowMs};
 				state = advanced;
+				advances++;
 				continue;
 			}
 			const position = this.currentPositionMs(state, nowMs);
 			if (position < duration) return state;
+			// Repeat one is just a position modulo the track length, however long nobody was listening.
+			if (state.repeat === 'one') return {...state, positionMs: position % duration, atMs: nowMs};
+			// Repeat all: once a full lap has been replayed, skip whole laps arithmetically.
+			if (state.repeat === 'all' && advances >= state.queue.length) {
+				let lap = 0;
+				for (const id of state.queue) lap += (await durationOf(id)) ?? 0;
+				if (lap > 0 && position >= lap) {
+					state = {...state, atMs: state.atMs + Math.floor(position / lap) * lap};
+					advances = 0;
+					continue;
+				}
+			}
 			const finishedAt = state.atMs + Math.max(0, duration - state.positionMs);
-			const advanced = this.advance(state, nowMs, finishedAt, false);
-			state = advanced;
+			state = this.advance(state, nowMs, finishedAt, false);
+			advances++;
 		}
 		return state;
 	}
@@ -261,9 +291,10 @@ export class GuildMusicSessionService {
 
 	private async toPayload(guildId: GuildID, session: StoredSession, nowMs: number): Promise<MusicStatePayload> {
 		const currentId = session.queue[session.index];
-		const nextIndex =
-			session.repeat === 'one' ? session.index : (session.index + 1) % Math.max(1, session.queue.length);
-		const nextId = session.queue.length > 1 || session.repeat === 'one' ? session.queue[nextIndex] : undefined;
+		let nextId: string | undefined;
+		if (session.repeat === 'one') nextId = session.queue[session.index];
+		else if (session.index + 1 < session.queue.length) nextId = session.queue[session.index + 1];
+		else if (session.repeat === 'all' && session.queue.length > 1) nextId = session.queue[0];
 		const [current, next] = await Promise.all([
 			currentId ? this.musicService.getTrackEntry(guildId, BigInt(currentId) as MusicTrackID) : Promise.resolve(null),
 			nextId ? this.musicService.getTrackEntry(guildId, BigInt(nextId) as MusicTrackID) : Promise.resolve(null),
@@ -305,17 +336,19 @@ export class GuildMusicSessionService {
 
 	private async broadcast(guildId: GuildID, channelId: ChannelID, payload: MusicStatePayload): Promise<void> {
 		const recipients = await this.getVoiceUserIds(guildId, channelId);
-		for (const recipient of recipients) {
-			try {
-				await this.gatewayService.dispatchPresence({
-					userId: createUserID(BigInt(recipient)),
-					event: 'MUSIC_STATE_UPDATE',
-					data: payload,
-				});
-			} catch (error) {
-				Logger.warn({error, recipient, channelId: channelId.toString()}, 'Failed to dispatch MUSIC_STATE_UPDATE');
-			}
-		}
+		await Promise.all(
+			recipients.map(async (recipient) => {
+				try {
+					await this.gatewayService.dispatchPresence({
+						userId: createUserID(BigInt(recipient)),
+						event: 'MUSIC_STATE_UPDATE',
+						data: payload,
+					});
+				} catch (error) {
+					Logger.warn({error, recipient, channelId: channelId.toString()}, 'Failed to dispatch MUSIC_STATE_UPDATE');
+				}
+			}),
+		);
 	}
 
 	async getState(userId: UserID, channelId: ChannelID): Promise<MusicStatePayload> {
@@ -336,8 +369,18 @@ export class GuildMusicSessionService {
 		userId: UserID,
 		channelId: ChannelID,
 		change: (session: StoredSession, guildId: GuildID, nowMs: number) => Promise<StoredSession | null>,
+		options: {requireControl?: boolean} = {},
 	): Promise<MusicStatePayload> {
-		const guildId = await this.assertCanControl(userId, channelId);
+		const guildId = await this.assertCanControl(userId, channelId, options.requireControl ?? true);
+		return this.mutateAsGuild(channelId, guildId, change);
+	}
+
+	/** The locked read-modify-write. Callers must already have checked permissions and done any slow lookups. */
+	private async mutateAsGuild(
+		channelId: ChannelID,
+		guildId: GuildID,
+		change: (session: StoredSession, guildId: GuildID, nowMs: number) => Promise<StoredSession | null>,
+	): Promise<MusicStatePayload> {
 		return this.withLock(channelId, async () => {
 			const nowMs = this.now();
 			const stored = await this.load(channelId);
@@ -367,27 +410,29 @@ export class GuildMusicSessionService {
 
 	async play(params: PlayParams): Promise<MusicStatePayload> {
 		const {userId, channelId} = params;
-		return this.mutate(userId, channelId, async (session, guildId, nowMs) => {
-			let ids: Array<MusicTrackID> = [];
-			if (params.playlistId != null) {
-				const playlist = await this.musicService.getPlaylist(guildId, params.playlistId);
-				if (!playlist) {
-					throw InputValidationError.fromCode('playlist_id', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
-				}
-				ids = playlist.trackIds;
-			} else if (params.sources) {
-				ids = await this.musicService.resolveSources(userId, guildId, params.sources);
-			} else if (params.trackIds) {
-				ids = params.trackIds;
+		const guildId = await this.assertCanControl(userId, channelId);
+		// Resolving sources can call Navidrome and write rows, so it happens before the lock is held.
+		let ids: Array<MusicTrackID> = [];
+		if (params.playlistId != null) {
+			const playlist = await this.musicService.getPlaylist(guildId, params.playlistId);
+			if (!playlist) {
+				throw InputValidationError.fromCode('playlist_id', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
 			}
-			const resolved: Array<string> = [];
-			for (const id of ids.slice(0, MUSIC_MAX_QUEUE_LENGTH)) {
-				const entry = await this.musicService.getTrackEntry(guildId, id);
-				if (entry) resolved.push(id.toString());
-			}
-			if (resolved.length === 0) {
-				throw InputValidationError.fromCode('track_ids', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
-			}
+			ids = playlist.trackIds;
+		} else if (params.sources) {
+			ids = await this.musicService.resolveSources(userId, guildId, params.sources);
+		} else if (params.trackIds) {
+			ids = params.trackIds;
+		}
+		const resolved = await this.musicService.filterPlayableTrackIds(
+			guildId,
+			ids.slice(0, MUSIC_MAX_QUEUE_LENGTH),
+			params.sources != null,
+		);
+		if (resolved.length === 0) {
+			throw InputValidationError.fromCode('track_ids', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
+		}
+		return this.mutateAsGuild(channelId, guildId, async (session, _guildId, nowMs) => {
 			const shuffle = params.shuffle ?? false;
 			const startIndex = Math.min(Math.max(0, params.startIndex ?? 0), resolved.length - 1);
 			let queue = resolved;
@@ -443,19 +488,24 @@ export class GuildMusicSessionService {
 	}
 
 	async next(userId: UserID, channelId: ChannelID, expectedTrackId?: MusicTrackID): Promise<MusicStatePayload> {
-		return this.mutate(userId, channelId, async (session, guildId, nowMs) => {
-			if (session.status === 'stopped') return null;
-			const currentId = session.queue[session.index];
-			if (expectedTrackId != null) {
-				if (currentId !== expectedTrackId.toString()) return null;
-				const duration = currentId ? await this.trackDuration(guildId, currentId) : null;
-				const position = this.currentPositionMs(session, nowMs);
-				if (duration != null && position < duration - END_OF_TRACK_TOLERANCE_MS) return null;
-				return this.advance(session, nowMs, nowMs, false);
-			}
-			const advanced = this.advance(session, nowMs, nowMs, true);
-			return advanced.status === 'stopped' && session.repeat === 'off' ? {...advanced} : advanced;
-		});
+		return this.mutate(
+			userId,
+			channelId,
+			async (session, guildId, nowMs) => {
+				if (session.status === 'stopped') return null;
+				const currentId = session.queue[session.index];
+				if (expectedTrackId != null) {
+					if (currentId !== expectedTrackId.toString()) return null;
+					const duration = currentId ? await this.trackDuration(guildId, currentId) : null;
+					const position = this.currentPositionMs(session, nowMs);
+					if (duration != null && position < duration - END_OF_TRACK_TOLERANCE_MS) return null;
+					return this.advance(session, nowMs, nowMs, false);
+				}
+				const advanced = this.advance(session, nowMs, nowMs, true);
+				return advanced.status === 'stopped' && session.repeat === 'off' ? {...advanced} : advanced;
+			},
+			{requireControl: expectedTrackId == null},
+		);
 	}
 
 	async previous(userId: UserID, channelId: ChannelID): Promise<MusicStatePayload> {
