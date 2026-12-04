@@ -22,6 +22,9 @@ import {GatewayRequestService} from '@app/api/gateway/GatewayRequestService';
 import {GifService} from '@app/api/gif/GifService';
 import {createNatsGifProvider} from '@app/api/gif/NatsGifProvider';
 import {GuildAuditLogService} from '@app/api/guild/GuildAuditLogService';
+import {GuildMusicRepository} from '@app/api/guild/music/GuildMusicRepository';
+import {GuildMusicService} from '@app/api/guild/music/GuildMusicService';
+import {GuildMusicSessionService} from '@app/api/guild/music/GuildMusicSessionService';
 import {GuildDiscoveryRepository} from '@app/api/guild/repositories/GuildDiscoveryRepository';
 import {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
 import {GuildDiscoveryService} from '@app/api/guild/services/GuildDiscoveryService';
@@ -457,6 +460,28 @@ export const getEntranceSoundService = singleton(
 );
 export const getEntranceSoundPlayService = singleton(
 	() => new EntranceSoundPlayService(getEntranceSoundService(), getGatewayService(), getChannelRepository()),
+);
+const getGuildMusicRepository = singleton(() => new GuildMusicRepository());
+export const getGuildMusicService = singleton(
+	() =>
+		new GuildMusicService(
+			getGuildMusicRepository(),
+			getStorageService(),
+			getMediaService(),
+			getGatewayService(),
+			getUserCacheService(),
+			getLimitConfigService(),
+		),
+);
+export const getGuildMusicSessionService = singleton(
+	() =>
+		new GuildMusicSessionService(
+			getGuildMusicService(),
+			getGatewayService(),
+			getChannelRepository(),
+			getKVClient(),
+			getRateLimitService(),
+		),
 );
 const getGuildSoundboardRepository = singleton(() => new GuildSoundboardRepository());
 export const getGuildSoundboardService = singleton(

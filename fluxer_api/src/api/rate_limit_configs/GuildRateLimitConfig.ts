@@ -152,6 +152,18 @@ export const GuildRateLimitConfigs = {
 		bucket: 'guild:soundboard_sound:mutate::guild_id',
 		config: {limit: 20, windowMs: ms('1 minute')},
 	} as RouteRateLimitConfig,
+	GUILD_MUSIC_LIST: {
+		bucket: 'guild:music:list::guild_id',
+		config: {limit: 60, windowMs: ms('10 seconds')},
+	} as RouteRateLimitConfig,
+	GUILD_MUSIC_TRACK_CREATE: {
+		bucket: 'guild:music_track:create::guild_id',
+		config: {limit: 10, windowMs: ms('5 minutes')},
+	} as RouteRateLimitConfig,
+	GUILD_MUSIC_MUTATE: {
+		bucket: 'guild:music:mutate::guild_id',
+		config: {limit: 30, windowMs: ms('1 minute')},
+	} as RouteRateLimitConfig,
 	GUILD_POLL_SETTINGS_GET: {
 		bucket: 'guild:poll_settings:get::guild_id',
 		config: {limit: 60, windowMs: ms('10 seconds')},

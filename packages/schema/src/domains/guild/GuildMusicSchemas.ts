@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import {
+	MUSIC_ARTIST_MAX_LENGTH,
+	MUSIC_MAX_BYTES,
+	MUSIC_MAX_PLAYLIST_TRACKS,
+	MUSIC_MAX_QUEUE_LENGTH,
+	MUSIC_NAME_MAX_LENGTH,
+	MUSIC_PLAYLIST_NAME_MAX_LENGTH,
+	MUSIC_REPEAT_MODES,
+	MUSIC_TRACK_EXTENSIONS,
+} from '@fluxer/constants/src/MusicConstants';
+import {UserPartialResponse} from '@fluxer/schema/src/domains/user/UserResponseSchemas';
+import {createBase64StringType} from '@fluxer/schema/src/primitives/FileValidators';
+import {createStringType, SnowflakeStringType, SnowflakeType} from '@fluxer/schema/src/primitives/SchemaPrimitives';
+import {z} from 'zod';
+
+const MUSIC_TRACK_BASE64_MAX_CHARS = Math.ceil((MUSIC_MAX_BYTES * 4) / 3) + 32;
+
+function toNonEmptyStringTuple<TValue extends string>(values: ReadonlyArray<TValue>): [TValue, ...Array<TValue>] {
+	const [first, ...rest] = values;
+	if (first === undefined) {
+		throw new Error('Expected at least one enum value');
+	}
+	return [first, ...rest];
+}
+
+const MusicTrackExtensionValues = toNonEmptyStringTuple(MUSIC_TRACK_EXTENSIONS);
+const MusicRepeatModeValues = toNonEmptyStringTuple(MUSIC_REPEAT_MODES);
+
+export const GuildMusicTrackUploadRequest = z.object({
+	name: createStringType(1, MUSIC_NAME_MAX_LENGTH).describe('Display title of the track'),
+	artist: createStringType(1, MUSIC_ARTIST_MAX_LENGTH).nullish().describe('Artist name'),
+	audio: createBase64StringType(1, MUSIC_TRACK_BASE64_MAX_CHARS).describe('Base64-encoded audio bytes'),
+});
+
+export type GuildMusicTrackUploadRequest = z.infer<typeof GuildMusicTrackUploadRequest>;
+
+export const GuildMusicTrackUpdateRequest = z.object({
+	name: createStringType(1, MUSIC_NAME_MAX_LENGTH).optional(),
+	artist: createStringType(1, MUSIC_ARTIST_MAX_LENGTH).nullish(),
+});
+
+export type GuildMusicTrackUpdateRequest = z.infer<typeof GuildMusicTrackUpdateRequest>;
+
+export const GuildMusicTrackResponse = z.object({
+	id: SnowflakeStringType,
+	name: z.string(),
+	artist: z.string().nullable(),
+	hash: z.string(),
+	extension: z.enum(MusicTrackExtensionValues),
+	content_type: z.string(),
+	duration_ms: z.number().int().min(0),
+	size_bytes: z.number().int().min(0).max(MUSIC_MAX_BYTES),
+	source: z.string(),
+	creator_id: SnowflakeStringType,
+	user: z
+		.lazy(() => UserPartialResponse)
+		.nullable()
+		.describe('The user who uploaded this track, when resolved'),
+	url: z.string().url(),
+	created_at: z.string().datetime(),
+});
+
+export type GuildMusicTrackResponse = z.infer<typeof GuildMusicTrackResponse>;
+
+export const GuildMusicPlaylistCreateRequest = z.object({
+	name: createStringType(1, MUSIC_PLAYLIST_NAME_MAX_LENGTH).describe('Playlist name'),
+	track_ids: z.array(SnowflakeType).max(MUSIC_MAX_PLAYLIST_TRACKS).default([]).describe('Ordered track IDs'),
+});
+
+export type GuildMusicPlaylistCreateRequest = z.infer<typeof GuildMusicPlaylistCreateRequest>;
+
+export const GuildMusicPlaylistUpdateRequest = z.object({
+	name: createStringType(1, MUSIC_PLAYLIST_NAME_MAX_LENGTH).optional(),
+	track_ids: z.array(SnowflakeType).max(MUSIC_MAX_PLAYLIST_TRACKS).optional(),
+});
+
+export type GuildMusicPlaylistUpdateRequest = z.infer<typeof GuildMusicPlaylistUpdateRequest>;
+
+export const GuildMusicPlaylistResponse = z.object({
+	id: SnowflakeStringType,
+	name: z.string(),
+	track_ids: z.array(SnowflakeStringType),
+	creator_id: SnowflakeStringType,
+	created_at: z.string().datetime(),
+});
+
+export type GuildMusicPlaylistResponse = z.infer<typeof GuildMusicPlaylistResponse>;
+
+export const GuildMusicLibraryResponse = z.object({
+	tracks: z.array(GuildMusicTrackResponse),
+	playlists: z.array(GuildMusicPlaylistResponse),
+	max_tracks: z.number().int(),
+	max_track_duration_ms: z.number().int(),
+	max_track_bytes: z.number().int(),
+});
+
+export type GuildMusicLibraryResponse = z.infer<typeof GuildMusicLibraryResponse>;
+
+export const MusicPlaybackStatusValues = ['playing', 'paused', 'stopped'] as const;
+
+export const MusicTrackPayload = z.object({
+	id: SnowflakeStringType,
+	name: z.string(),
+	artist: z.string().nullable(),
+	duration_ms: z.number().int().min(0),
+	content_type: z.string(),
+	url: z.string().url(),
+});
+
+export type MusicTrackPayload = z.infer<typeof MusicTrackPayload>;
+
+export const MusicStateResponse = z.object({
+	channel_id: SnowflakeStringType,
+	guild_id: SnowflakeStringType,
+	status: z.enum(MusicPlaybackStatusValues),
+	queue: z.array(SnowflakeStringType),
+	index: z.number().int().min(0),
+	position_ms: z.number().int().min(0).describe('Playback position at server_time_ms'),
+	server_time_ms: z.number().int().describe('Server clock when this state was produced'),
+	repeat: z.enum(MusicRepeatModeValues),
+	shuffle: z.boolean(),
+	started_by: SnowflakeStringType.nullable(),
+	revision: z.number().int().min(0),
+	current_track: MusicTrackPayload.nullable(),
+	next_track: MusicTrackPayload.nullable(),
+});
+
+export type MusicStateResponse = z.infer<typeof MusicStateResponse>;
+
+export const MusicPlayRequest = z
+	.object({
+		playlist_id: SnowflakeType.optional().describe('Play every track of this playlist'),
+		track_ids: z.array(SnowflakeType).min(1).max(MUSIC_MAX_QUEUE_LENGTH).optional().describe('Explicit queue'),
+		start_index: z.number().int().min(0).optional(),
+		shuffle: z.boolean().optional(),
+		repeat: z.enum(MusicRepeatModeValues).optional(),
+	})
+	.refine((value) => (value.playlist_id != null) !== (value.track_ids != null), {
+		message: 'Provide exactly one of playlist_id or track_ids',
+		path: ['playlist_id'],
+	});
+
+export type MusicPlayRequest = z.infer<typeof MusicPlayRequest>;
+
+export const MusicSeekRequest = z.object({
+	position_ms: z.number().int().min(0),
+});
+
+export type MusicSeekRequest = z.infer<typeof MusicSeekRequest>;
+
+export const MusicNextRequest = z.object({
+	expected_track_id: SnowflakeType.optional().describe('Only advance if this track is still the current one'),
+});
+
+export type MusicNextRequest = z.infer<typeof MusicNextRequest>;
+
+export const MusicUpdateRequest = z.object({
+	repeat: z.enum(MusicRepeatModeValues).optional(),
+	shuffle: z.boolean().optional(),
+});
+
+export type MusicUpdateRequest = z.infer<typeof MusicUpdateRequest>;
+
+export const GuildIdMusicTrackIdParam = z.object({
+	guild_id: SnowflakeType.describe('The ID of the guild'),
+	track_id: SnowflakeType.describe('The ID of the music track'),
+});
+
+export type GuildIdMusicTrackIdParam = z.infer<typeof GuildIdMusicTrackIdParam>;
+
+export const GuildIdMusicPlaylistIdParam = z.object({
+	guild_id: SnowflakeType.describe('The ID of the guild'),
+	playlist_id: SnowflakeType.describe('The ID of the music playlist'),
+});
+
+export type GuildIdMusicPlaylistIdParam = z.infer<typeof GuildIdMusicPlaylistIdParam>;

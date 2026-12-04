@@ -5,6 +5,8 @@ import type {
 	EmojiID,
 	GuildID,
 	InviteCode,
+	MusicPlaylistID,
+	MusicTrackID,
 	RoleID,
 	SoundboardSoundID,
 	StickerID,
@@ -367,3 +369,57 @@ export interface GuildMemberByUserIdRow {
 export const GUILD_MEMBER_BY_USER_ID_COLUMNS = ['user_id', 'guild_id'] as const satisfies ReadonlyArray<
 	keyof GuildMemberByUserIdRow
 >;
+
+export interface GuildMusicTrackRow {
+	guild_id: GuildID;
+	track_id: MusicTrackID;
+	name: string;
+	artist: Nullish<string>;
+	creator_id: UserID;
+	hash: string;
+	extension: string;
+	content_type: string;
+	duration_ms: number;
+	size_bytes: number;
+	source: string;
+	source_ref: Nullish<string>;
+	created_at: Date;
+	version: number;
+}
+
+export const GUILD_MUSIC_TRACK_COLUMNS = [
+	'guild_id',
+	'track_id',
+	'name',
+	'artist',
+	'creator_id',
+	'hash',
+	'extension',
+	'content_type',
+	'duration_ms',
+	'size_bytes',
+	'source',
+	'source_ref',
+	'created_at',
+	'version',
+] as const satisfies ReadonlyArray<keyof GuildMusicTrackRow>;
+
+export interface GuildMusicPlaylistRow {
+	guild_id: GuildID;
+	playlist_id: MusicPlaylistID;
+	name: string;
+	track_ids: string;
+	creator_id: UserID;
+	created_at: Date;
+	version: number;
+}
+
+export const GUILD_MUSIC_PLAYLIST_COLUMNS = [
+	'guild_id',
+	'playlist_id',
+	'name',
+	'track_ids',
+	'creator_id',
+	'created_at',
+	'version',
+] as const satisfies ReadonlyArray<keyof GuildMusicPlaylistRow>;

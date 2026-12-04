@@ -1,0 +1,406 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import crypto from 'node:crypto';
+import {Permissions} from '@fluxer/constants/src/ChannelConstants';
+import {
+	MUSIC_DEFAULT_MAX_DURATION_MS,
+	MUSIC_DEFAULT_MAX_TRACKS,
+	MUSIC_MAX_BYTES,
+	MUSIC_MAX_PLAYLISTS,
+	MUSIC_MIN_DURATION_MS,
+	MUSIC_TRACK_EXT_TO_MIME,
+	MUSIC_TRACK_PATH_PREFIX,
+	type MusicTrackExtension,
+	musicTrackExtensionFromFormat,
+	musicTrackExtensionFromMime,
+} from '@fluxer/constants/src/MusicConstants';
+import {ValidationErrorCodes} from '@fluxer/constants/src/ValidationErrorCodes';
+import {FeatureTemporarilyDisabledError} from '@fluxer/errors/src/domains/core/FeatureTemporarilyDisabledError';
+import {InputValidationError} from '@fluxer/errors/src/domains/core/InputValidationError';
+import type {UserPartialResponse} from '@fluxer/schema/src/domains/user/UserResponseSchemas';
+import {generateSnowflake} from '@fluxer/snowflake/src/Snowflake';
+import {
+	createMusicPlaylistID,
+	createMusicTrackID,
+	type GuildID,
+	type MusicPlaylistID,
+	type MusicTrackID,
+	type UserID,
+} from '../../BrandedTypes';
+import {Config} from '../../Config';
+import type {IGatewayService} from '../../infrastructure/IGatewayService';
+import type {IMediaService} from '../../infrastructure/IMediaService';
+import type {IStorageService} from '../../infrastructure/IStorageService';
+import type {UserCacheService} from '../../infrastructure/UserCacheService';
+import {Logger} from '../../Logger';
+import type {LimitConfigService} from '../../limits/LimitConfigService';
+import {resolveLimitSafe} from '../../limits/LimitConfigUtils';
+import {createLimitMatchContext} from '../../limits/LimitMatchContextBuilder';
+import type {RequestCache} from '../../middleware/RequestCacheMiddleware';
+import {GuildMusicTrack} from '../../models/GuildMusicTrack';
+import {getCachedUserPartialResponses} from '../../user/UserCacheHelpers';
+import {requirePermission} from '../../utils/PermissionUtils';
+import type {GuildMusicPlaylist, GuildMusicRepository} from './GuildMusicRepository';
+
+interface UploadMusicTrackParams {
+	userId: UserID;
+	guildId: GuildID;
+	name: string;
+	artist?: string | null;
+	base64Audio: string;
+}
+
+interface UpdateMusicTrackParams {
+	userId: UserID;
+	guildId: GuildID;
+	trackId: MusicTrackID;
+	name?: string;
+	artist?: string | null;
+}
+
+export interface MusicTrackEntry {
+	track: GuildMusicTrack;
+	url: string;
+	user: UserPartialResponse | null;
+}
+
+export interface MusicLimits {
+	maxTracks: number;
+	maxTrackDurationMs: number;
+	maxTrackBytes: number;
+}
+
+export class GuildMusicService {
+	constructor(
+		private readonly repository: GuildMusicRepository,
+		private readonly storageService: IStorageService,
+		private readonly mediaService: IMediaService,
+		private readonly gatewayService: IGatewayService,
+		private readonly userCacheService: UserCacheService,
+		private readonly limitConfigService: LimitConfigService,
+	) {}
+
+	private instanceLimits(): MusicLimits & {enabled: boolean} {
+		const snapshot = this.limitConfigService.getConfigSnapshot();
+		const ctx = createLimitMatchContext({user: null});
+		return {
+			maxTracks: resolveLimitSafe(snapshot, ctx, 'max_music_tracks_per_guild', MUSIC_DEFAULT_MAX_TRACKS, 'guild'),
+			maxTrackDurationMs: resolveLimitSafe(
+				snapshot,
+				ctx,
+				'max_music_track_duration_ms',
+				MUSIC_DEFAULT_MAX_DURATION_MS,
+				'guild',
+			),
+			maxTrackBytes: MUSIC_MAX_BYTES,
+			enabled: resolveLimitSafe(snapshot, ctx, 'feature_guild_music', 1, 'guild') !== 0,
+		};
+	}
+
+	assertEnabled(): void {
+		if (!this.instanceLimits().enabled) {
+			throw new FeatureTemporarilyDisabledError();
+		}
+	}
+
+	getLimits(): MusicLimits {
+		const {maxTracks, maxTrackDurationMs, maxTrackBytes} = this.instanceLimits();
+		return {maxTracks, maxTrackDurationMs, maxTrackBytes};
+	}
+
+	cdnUrlFor(track: GuildMusicTrack): string {
+		return `${Config.endpoints.media}/${MUSIC_TRACK_PATH_PREFIX}/${track.guildId}/${track.hash}.${track.extension}`;
+	}
+
+	private s3KeyFor(guildId: GuildID, hash: string, extension: MusicTrackExtension): string {
+		return `${MUSIC_TRACK_PATH_PREFIX}/${guildId}/${hash}.${extension}`;
+	}
+
+	private async resolveUsers(
+		tracks: ReadonlyArray<GuildMusicTrack>,
+		requestCache: RequestCache,
+	): Promise<Map<UserID, UserPartialResponse>> {
+		const userIds = [...new Set(tracks.map((track) => track.creatorId))];
+		return getCachedUserPartialResponses({userIds, userCacheService: this.userCacheService, requestCache});
+	}
+
+	async listLibrary(
+		userId: UserID,
+		guildId: GuildID,
+		requestCache: RequestCache,
+	): Promise<{tracks: Array<MusicTrackEntry>; playlists: Array<GuildMusicPlaylist>; limits: MusicLimits}> {
+		await this.gatewayService.getGuildData({guildId, userId});
+		const [tracks, playlists] = await Promise.all([
+			this.repository.listTracks(guildId),
+			this.repository.listPlaylists(guildId),
+		]);
+		const users = await this.resolveUsers(tracks, requestCache);
+		return {
+			tracks: tracks.map((track) => ({track, url: this.cdnUrlFor(track), user: users.get(track.creatorId) ?? null})),
+			playlists,
+			limits: this.getLimits(),
+		};
+	}
+
+	async getTrackEntry(guildId: GuildID, trackId: MusicTrackID): Promise<MusicTrackEntry | null> {
+		const track = await this.repository.getTrack(guildId, trackId);
+		if (!track) return null;
+		return {track, url: this.cdnUrlFor(track), user: null};
+	}
+
+	async getPlaylist(guildId: GuildID, playlistId: MusicPlaylistID): Promise<GuildMusicPlaylist | null> {
+		return this.repository.getPlaylist(guildId, playlistId);
+	}
+
+	async upload(params: UploadMusicTrackParams, requestCache: RequestCache): Promise<MusicTrackEntry> {
+		const {userId, guildId, base64Audio} = params;
+		this.assertEnabled();
+		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.CREATE_EXPRESSIONS});
+		const name = this.normalizeText(params.name, 'name');
+		const artist = params.artist == null ? null : this.normalizeText(params.artist, 'artist');
+		const [existing] = await Promise.all([this.repository.listTracks(guildId)]);
+		const limits = this.getLimits();
+		if (existing.length >= limits.maxTracks) {
+			throw InputValidationError.fromCode('audio', ValidationErrorCodes.SOUNDBOARD_SOUND_QUOTA_REACHED, {
+				max: limits.maxTracks,
+			});
+		}
+		const trimmed = base64Audio.includes(',') ? (base64Audio.split(',')[1] ?? '') : base64Audio;
+		const bytes = Buffer.from(trimmed, 'base64');
+		if (bytes.length === 0) {
+			throw InputValidationError.fromCode('audio', ValidationErrorCodes.INVALID_BASE64_FORMAT);
+		}
+		if (bytes.length > limits.maxTrackBytes) {
+			throw InputValidationError.fromCode('audio', ValidationErrorCodes.SOUNDBOARD_SOUND_SIZE_EXCEEDS_LIMIT, {
+				max_bytes: limits.maxTrackBytes,
+			});
+		}
+		const metadata = await this.mediaService.getMetadata({
+			type: 'base64',
+			base64: trimmed,
+			version: 2,
+			nsfw: 'allow',
+		});
+		if (!metadata) {
+			throw InputValidationError.fromCode('audio', ValidationErrorCodes.SOUNDBOARD_SOUND_INVALID_FORMAT);
+		}
+		const extension =
+			musicTrackExtensionFromFormat(metadata.format) ?? musicTrackExtensionFromMime(metadata.content_type);
+		if (!extension) {
+			throw InputValidationError.fromCode('audio', ValidationErrorCodes.SOUNDBOARD_SOUND_INVALID_FORMAT, {
+				format: metadata.format ?? metadata.content_type ?? 'unknown',
+			});
+		}
+		const durationMs =
+			typeof metadata.duration === 'number' && Number.isFinite(metadata.duration)
+				? Math.round(metadata.duration * 1000)
+				: null;
+		if (durationMs == null) {
+			throw InputValidationError.fromCode('audio', ValidationErrorCodes.SOUNDBOARD_SOUND_INVALID_FORMAT);
+		}
+		if (durationMs > limits.maxTrackDurationMs) {
+			throw InputValidationError.fromCode('audio', ValidationErrorCodes.SOUNDBOARD_SOUND_DURATION_EXCEEDS_LIMIT, {
+				max_ms: limits.maxTrackDurationMs,
+			});
+		}
+		if (durationMs < MUSIC_MIN_DURATION_MS) {
+			throw InputValidationError.fromCode('audio', ValidationErrorCodes.SOUNDBOARD_SOUND_DURATION_EXCEEDS_LIMIT, {
+				min_ms: MUSIC_MIN_DURATION_MS,
+			});
+		}
+		const hash = crypto.createHash('md5').update(bytes).digest('hex').slice(0, 16);
+		const contentType = MUSIC_TRACK_EXT_TO_MIME[extension];
+		const s3Key = this.s3KeyFor(guildId, hash, extension);
+		try {
+			await this.storageService.uploadObject({
+				bucket: Config.s3.buckets.cdn,
+				key: s3Key,
+				body: new Uint8Array(bytes),
+				contentType,
+			});
+		} catch (error) {
+			Logger.error({error, guildId: guildId.toString(), s3Key}, 'Failed to upload music track to S3');
+			throw InputValidationError.fromCode('audio', ValidationErrorCodes.FAILED_TO_UPLOAD_IMAGE);
+		}
+		const track = new GuildMusicTrack({
+			guild_id: guildId,
+			track_id: createMusicTrackID(generateSnowflake()),
+			name,
+			artist,
+			creator_id: userId,
+			hash,
+			extension,
+			content_type: contentType,
+			duration_ms: durationMs,
+			size_bytes: bytes.length,
+			source: 'upload',
+			source_ref: null,
+			created_at: new Date(),
+			version: 1,
+		});
+		try {
+			await this.repository.upsertTrack(track);
+		} catch (error) {
+			Logger.error({error, guildId: guildId.toString(), s3Key}, 'Failed to persist music track; rolling back S3');
+			await this.storageService.deleteObject(Config.s3.buckets.cdn, s3Key).catch(() => {});
+			throw error;
+		}
+		const users = await this.resolveUsers([track], requestCache);
+		await this.dispatchLibraryUpdate(guildId);
+		return {track, url: this.cdnUrlFor(track), user: users.get(track.creatorId) ?? null};
+	}
+
+	async update(params: UpdateMusicTrackParams, requestCache: RequestCache): Promise<MusicTrackEntry> {
+		const {userId, guildId, trackId} = params;
+		const existing = await this.repository.getTrack(guildId, trackId);
+		if (!existing) {
+			throw InputValidationError.fromCode('track_id', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
+		}
+		await this.checkModifyPermission({userId, guildId, creatorId: existing.creatorId});
+		const next = new GuildMusicTrack({
+			...existing.toRow(),
+			name: params.name !== undefined ? this.normalizeText(params.name, 'name') : existing.name,
+			artist:
+				params.artist !== undefined
+					? params.artist === null
+						? null
+						: this.normalizeText(params.artist, 'artist')
+					: existing.artist,
+			version: existing.version + 1,
+		});
+		await this.repository.upsertTrack(next);
+		const users = await this.resolveUsers([next], requestCache);
+		await this.dispatchLibraryUpdate(guildId);
+		return {track: next, url: this.cdnUrlFor(next), user: users.get(next.creatorId) ?? null};
+	}
+
+	async delete(userId: UserID, guildId: GuildID, trackId: MusicTrackID): Promise<void> {
+		const existing = await this.repository.getTrack(guildId, trackId);
+		if (!existing) return;
+		await this.checkModifyPermission({userId, guildId, creatorId: existing.creatorId});
+		await this.repository.deleteTrack(guildId, trackId);
+		const sharedHash = (await this.repository.listTracks(guildId)).some((track) => track.hash === existing.hash);
+		if (!sharedHash) {
+			const s3Key = this.s3KeyFor(guildId, existing.hash, existing.extension as MusicTrackExtension);
+			await this.storageService.deleteObject(Config.s3.buckets.cdn, s3Key).catch((error) => {
+				Logger.error({error, guildId: guildId.toString(), s3Key}, 'Failed to delete music track from S3');
+			});
+		}
+		const playlists = await this.repository.listPlaylists(guildId);
+		for (const playlist of playlists) {
+			if (!playlist.trackIds.includes(trackId)) continue;
+			await this.repository.upsertPlaylist({
+				...playlist,
+				trackIds: playlist.trackIds.filter((id) => id !== trackId),
+				version: playlist.version + 1,
+			});
+		}
+		await this.dispatchLibraryUpdate(guildId);
+	}
+
+	async createPlaylist(params: {
+		userId: UserID;
+		guildId: GuildID;
+		name: string;
+		trackIds: Array<MusicTrackID>;
+	}): Promise<GuildMusicPlaylist> {
+		const {userId, guildId} = params;
+		this.assertEnabled();
+		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.CREATE_EXPRESSIONS});
+		const existing = await this.repository.listPlaylists(guildId);
+		if (existing.length >= MUSIC_MAX_PLAYLISTS) {
+			throw InputValidationError.fromCode('name', ValidationErrorCodes.SOUNDBOARD_SOUND_QUOTA_REACHED, {
+				max: MUSIC_MAX_PLAYLISTS,
+			});
+		}
+		const trackIds = await this.validateTrackIds(guildId, params.trackIds);
+		const playlist: GuildMusicPlaylist = {
+			guildId,
+			playlistId: createMusicPlaylistID(generateSnowflake()),
+			name: this.normalizeText(params.name, 'name'),
+			trackIds,
+			creatorId: userId,
+			createdAt: new Date(),
+			version: 1,
+		};
+		await this.repository.upsertPlaylist(playlist);
+		await this.dispatchLibraryUpdate(guildId);
+		return playlist;
+	}
+
+	async updatePlaylist(params: {
+		userId: UserID;
+		guildId: GuildID;
+		playlistId: MusicPlaylistID;
+		name?: string;
+		trackIds?: Array<MusicTrackID>;
+	}): Promise<GuildMusicPlaylist> {
+		const {userId, guildId, playlistId} = params;
+		const existing = await this.repository.getPlaylist(guildId, playlistId);
+		if (!existing) {
+			throw InputValidationError.fromCode('playlist_id', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
+		}
+		await this.checkModifyPermission({userId, guildId, creatorId: existing.creatorId});
+		const next: GuildMusicPlaylist = {
+			...existing,
+			name: params.name !== undefined ? this.normalizeText(params.name, 'name') : existing.name,
+			trackIds:
+				params.trackIds !== undefined ? await this.validateTrackIds(guildId, params.trackIds) : existing.trackIds,
+			version: existing.version + 1,
+		};
+		await this.repository.upsertPlaylist(next);
+		await this.dispatchLibraryUpdate(guildId);
+		return next;
+	}
+
+	async deletePlaylist(userId: UserID, guildId: GuildID, playlistId: MusicPlaylistID): Promise<void> {
+		const existing = await this.repository.getPlaylist(guildId, playlistId);
+		if (!existing) return;
+		await this.checkModifyPermission({userId, guildId, creatorId: existing.creatorId});
+		await this.repository.deletePlaylist(guildId, playlistId);
+		await this.dispatchLibraryUpdate(guildId);
+	}
+
+	private async validateTrackIds(
+		guildId: GuildID,
+		trackIds: ReadonlyArray<MusicTrackID>,
+	): Promise<Array<MusicTrackID>> {
+		if (trackIds.length === 0) return [];
+		const known = new Set((await this.repository.listTracks(guildId)).map((track) => track.trackId));
+		for (const trackId of trackIds) {
+			if (!known.has(trackId)) {
+				throw InputValidationError.fromCode('track_ids', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
+			}
+		}
+		return [...trackIds];
+	}
+
+	private normalizeText(raw: string, field: string): string {
+		const value = raw.trim().replace(/\s+/g, ' ');
+		if (value.length === 0) {
+			throw InputValidationError.fromCode(field, ValidationErrorCodes.SOUNDBOARD_SOUND_INVALID_FORMAT);
+		}
+		return value;
+	}
+
+	private async checkModifyPermission(params: {userId: UserID; guildId: GuildID; creatorId: UserID}): Promise<void> {
+		const {userId, guildId, creatorId} = params;
+		if (userId === creatorId) {
+			await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.CREATE_EXPRESSIONS});
+			return;
+		}
+		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.MANAGE_EXPRESSIONS});
+	}
+
+	async dispatchLibraryUpdate(guildId: GuildID): Promise<void> {
+		try {
+			await this.gatewayService.dispatchGuild({
+				guildId,
+				event: 'MUSIC_LIBRARY_UPDATE',
+				data: {guild_id: guildId.toString()},
+			});
+		} catch (error) {
+			Logger.warn({error, guildId: guildId.toString()}, 'Failed to dispatch MUSIC_LIBRARY_UPDATE');
+		}
+	}
+}

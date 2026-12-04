@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import type {IKVProvider} from '@pkgs/kv_client/src/IKVProvider';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {
+	createChannelID,
+	createGuildID,
+	createMusicPlaylistID,
+	createMusicTrackID,
+	createUserID,
+} from '../../BrandedTypes';
+import {GuildMusicSessionService} from '../music/GuildMusicSessionService';
+
+const GUILD = createGuildID(10n);
+const CHANNEL = createChannelID(20n);
+const ALICE = createUserID(1n);
+const BOB = createUserID(2n);
+const T1 = createMusicTrackID(101n);
+const T2 = createMusicTrackID(102n);
+const T3 = createMusicTrackID(103n);
+const DURATIONS = new Map<bigint, number>([
+	[101n, 60_000],
+	[102n, 30_000],
+	[103n, 45_000],
+]);
+
+function createKv(): IKVProvider {
+	const store = new Map<string, string>();
+	return {
+		get: async (key: string) => store.get(key) ?? null,
+		setex: async (key: string, _ttl: number, value: string) => {
+			store.set(key, value);
+		},
+		setnx: async (key: string, value: string) => {
+			if (store.has(key)) return false;
+			store.set(key, value);
+			return true;
+		},
+		del: async (...keys: Array<string>) => {
+			for (const key of keys) store.delete(key);
+			return keys.length;
+		},
+	} as unknown as IKVProvider;
+}
+
+function createHarness(voiceUserIds: Array<string> = ['1', '2']) {
+	let nowMs = 1_000_000;
+	const dispatched: Array<{userId: bigint; event: string; data: Record<string, unknown>}> = [];
+	const gateway = {
+		checkPermission: vi.fn(async () => true),
+		getVoiceStatesForChannel: vi.fn(async () => ({voiceStates: voiceUserIds.map((userId) => ({userId}))})),
+		dispatchPresence: vi.fn(async (params: {userId: bigint; event: string; data: Record<string, unknown>}) => {
+			dispatched.push(params);
+		}),
+	};
+	const musicService = {
+		assertEnabled: vi.fn(),
+		getTrackEntry: vi.fn(async (_guildId: bigint, trackId: bigint) => {
+			const durationMs = DURATIONS.get(trackId);
+			if (durationMs == null) return null;
+			return {
+				track: {
+					trackId,
+					name: `Track ${trackId}`,
+					artist: null,
+					durationMs,
+					contentType: 'audio/mpeg',
+				},
+				url: `https://example.invalid/${trackId}.mp3`,
+				user: null,
+			};
+		}),
+		getPlaylist: vi.fn(async (_guildId: bigint, playlistId: bigint) =>
+			playlistId === 900n ? {trackIds: [T1, T2, T3]} : null,
+		),
+	};
+	const channelRepository = {findUnique: vi.fn(async () => ({guildId: GUILD}))};
+	const rateLimitService = {checkLimit: vi.fn(async () => ({allowed: true}))};
+	const service = new GuildMusicSessionService(
+		musicService as never,
+		gateway as never,
+		channelRepository as never,
+		createKv(),
+		rateLimitService as never,
+		() => nowMs,
+	);
+	return {
+		service,
+		dispatched,
+		rateLimitService,
+		gateway,
+		advance: (ms: number) => {
+			nowMs += ms;
+		},
+		clock: () => nowMs,
+	};
+}
+
+describe('GuildMusicSessionService', () => {
+	let h: ReturnType<typeof createHarness>;
+
+	beforeEach(() => {
+		h = createHarness();
+	});
+
+	it('reports a stopped, empty session when nothing is playing', async () => {
+		const state = await h.service.getState(ALICE, CHANNEL);
+		expect(state.status).toBe('stopped');
+		expect(state.queue).toEqual([]);
+		expect(state.current_track).toBeNull();
+	});
+
+	it('starts playback from a track list and tells everyone in the channel', async () => {
+		const state = await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2]});
+		expect(state.status).toBe('playing');
+		expect(state.queue).toEqual(['101', '102']);
+		expect(state.index).toBe(0);
+		expect(state.position_ms).toBe(0);
+		expect(state.revision).toBe(1);
+		expect(state.current_track?.url).toBe('https://example.invalid/101.mp3');
+		expect(state.next_track?.id).toBe('102');
+		expect(state.started_by).toBe('1');
+		expect(h.dispatched.map((d) => [d.userId, d.event])).toEqual([
+			[1n, 'MUSIC_STATE_UPDATE'],
+			[2n, 'MUSIC_STATE_UPDATE'],
+		]);
+	});
+
+	it('plays a playlist in order', async () => {
+		const state = await h.service.play({userId: ALICE, channelId: CHANNEL, playlistId: createMusicPlaylistID(900n)});
+		expect(state.queue).toEqual(['101', '102', '103']);
+	});
+
+	it('rejects an unknown playlist and a queue of unknown tracks', async () => {
+		await expect(
+			h.service.play({userId: ALICE, channelId: CHANNEL, playlistId: createMusicPlaylistID(999n)}),
+		).rejects.toThrow();
+		await expect(
+			h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [createMusicTrackID(555n)]}),
+		).rejects.toThrow();
+	});
+
+	it('advances the reported position with the server clock while playing', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]});
+		h.advance(12_345);
+		const state = await h.service.getState(BOB, CHANNEL);
+		expect(state.position_ms).toBe(12_345);
+		expect(state.server_time_ms).toBe(h.clock());
+	});
+
+	it('freezes the position on pause and continues from it on resume', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]});
+		h.advance(10_000);
+		const paused = await h.service.pause(ALICE, CHANNEL);
+		expect(paused.status).toBe('paused');
+		expect(paused.position_ms).toBe(10_000);
+		h.advance(50_000);
+		expect((await h.service.getState(BOB, CHANNEL)).position_ms).toBe(10_000);
+		const resumed = await h.service.resume(ALICE, CHANNEL);
+		expect(resumed.status).toBe('playing');
+		h.advance(5_000);
+		expect((await h.service.getState(BOB, CHANNEL)).position_ms).toBe(15_000);
+	});
+
+	it('does not broadcast or bump the revision for a no-op command', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]});
+		const before = h.dispatched.length;
+		const state = await h.service.resume(ALICE, CHANNEL);
+		expect(state.revision).toBe(1);
+		expect(h.dispatched.length).toBe(before);
+	});
+
+	it('seeks, clamping to just before the end of the track', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T2]});
+		const seeked = await h.service.seek(ALICE, CHANNEL, 20_000);
+		expect(seeked.position_ms).toBe(20_000);
+		const clamped = await h.service.seek(ALICE, CHANNEL, 999_999);
+		expect(clamped.position_ms).toBe(29_500);
+	});
+
+	it('skips to the next track, then stops at the end when repeat is off', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2]});
+		const second = await h.service.next(ALICE, CHANNEL);
+		expect(second.index).toBe(1);
+		expect(second.position_ms).toBe(0);
+		const ended = await h.service.next(ALICE, CHANNEL);
+		expect(ended.status).toBe('stopped');
+	});
+
+	it('wraps around with repeat all and replays with repeat one', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2], repeat: 'all'});
+		await h.service.next(ALICE, CHANNEL);
+		const wrapped = await h.service.next(ALICE, CHANNEL);
+		expect(wrapped.status).toBe('playing');
+		expect(wrapped.index).toBe(0);
+		await h.service.update(ALICE, CHANNEL, {repeat: 'one'});
+		h.advance(70_000);
+		const replayed = await h.service.getState(ALICE, CHANNEL);
+		expect(replayed.index).toBe(0);
+		expect(replayed.position_ms).toBe(10_000);
+	});
+
+	it('ignores a track-ended report for a stale track or from a client that is early', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2]});
+		h.advance(5_000);
+		const early = await h.service.next(ALICE, CHANNEL, T1);
+		expect(early.index).toBe(0);
+		h.advance(55_000);
+		const stale = await h.service.next(ALICE, CHANNEL, T2);
+		expect(stale.index).toBe(1);
+	});
+
+	it('advances once when many clients report the same track ending', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2, T3]});
+		h.advance(60_100);
+		const state = await h.service.getState(ALICE, CHANNEL);
+		expect(state.index).toBe(1);
+		const firstReport = await h.service.next(ALICE, CHANNEL, T1);
+		const secondReport = await h.service.next(BOB, CHANNEL, T1);
+		expect(firstReport.index).toBe(1);
+		expect(secondReport.index).toBe(1);
+	});
+
+	it('fast-forwards past finished tracks for a late joiner', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2, T3]});
+		h.advance(60_000 + 30_000 + 5_000);
+		const state = await h.service.getState(BOB, CHANNEL);
+		expect(state.status).toBe('playing');
+		expect(state.index).toBe(2);
+		expect(state.position_ms).toBe(5_000);
+	});
+
+	it('stops once the whole queue has finished', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T2]});
+		h.advance(40_000);
+		const state = await h.service.getState(ALICE, CHANNEL);
+		expect(state.status).toBe('stopped');
+		expect(state.position_ms).toBe(0);
+	});
+
+	it('goes back to the previous track near the start, but restarts the track later on', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2]});
+		await h.service.next(ALICE, CHANNEL);
+		const back = await h.service.previous(ALICE, CHANNEL);
+		expect(back.index).toBe(0);
+		await h.service.next(ALICE, CHANNEL);
+		h.advance(10_000);
+		const restarted = await h.service.previous(ALICE, CHANNEL);
+		expect(restarted.index).toBe(1);
+		expect(restarted.position_ms).toBe(0);
+	});
+
+	it('keeps the current track first when shuffling and keeps every track', async () => {
+		const state = await h.service.play({
+			userId: ALICE,
+			channelId: CHANNEL,
+			trackIds: [T1, T2, T3],
+			startIndex: 1,
+			shuffle: true,
+		});
+		expect(state.queue[0]).toBe('102');
+		expect([...state.queue].sort()).toEqual(['101', '102', '103']);
+		expect(state.shuffle).toBe(true);
+	});
+
+	it('refuses commands from someone who is not in the voice channel', async () => {
+		const outsider = createUserID(99n);
+		await expect(h.service.play({userId: outsider, channelId: CHANNEL, trackIds: [T1]})).rejects.toThrow();
+		await expect(h.service.getState(outsider, CHANNEL)).rejects.toThrow();
+	});
+
+	it('refuses commands from members without the permission', async () => {
+		h.gateway.checkPermission.mockResolvedValueOnce(false);
+		await expect(h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]})).rejects.toThrow();
+	});
+
+	it('applies the per-user command rate limit', async () => {
+		h.rateLimitService.checkLimit.mockResolvedValueOnce({
+			allowed: false,
+			retryAfter: 1,
+			retryAfterDecimal: 1,
+			limit: 5,
+			resetTime: new Date(),
+			resetAfterDecimal: 1,
+		} as never);
+		await expect(h.service.pause(ALICE, CHANNEL)).rejects.toThrow();
+	});
+
+	it('increments the revision on every change so clients can drop stale events', async () => {
+		const first = await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2]});
+		const second = await h.service.pause(ALICE, CHANNEL);
+		const third = await h.service.resume(ALICE, CHANNEL);
+		expect([first.revision, second.revision, third.revision]).toEqual([1, 2, 3]);
+	});
+});

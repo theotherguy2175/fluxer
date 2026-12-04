@@ -39,6 +39,7 @@ import {
 	MAX_WEBHOOKS_PER_GUILD,
 	STICKER_MAX_SIZE,
 } from '@fluxer/constants/src/LimitConstants';
+import {MUSIC_DEFAULT_MAX_DURATION_MS, MUSIC_DEFAULT_MAX_TRACKS} from '@fluxer/constants/src/MusicConstants';
 import {
 	POLL_DEFAULT_MAX_ANSWER_LENGTH,
 	POLL_DEFAULT_MAX_ANSWERS,
@@ -60,6 +61,7 @@ export const DEFAULT_RESTRICTED_LIMITS: Record<LimitKey, number> = {
 	feature_custom_notification_sounds: 1,
 	feature_early_access: 0,
 	feature_global_expressions: 0,
+	feature_guild_music: 1,
 	feature_guild_soundboard: 1,
 	feature_message_polls: 1,
 	feature_guild_create: 0,
@@ -93,6 +95,8 @@ export const DEFAULT_RESTRICTED_LIMITS: Record<LimitKey, number> = {
 	max_private_channels_per_user: MAX_PRIVATE_CHANNELS_PER_USER,
 	max_reactions_per_message: MAX_REACTIONS_PER_MESSAGE,
 	max_relationships: MAX_RELATIONSHIPS,
+	max_music_track_duration_ms: MUSIC_DEFAULT_MAX_DURATION_MS,
+	max_music_tracks_per_guild: MUSIC_DEFAULT_MAX_TRACKS,
 	max_soundboard_sound_duration_ms: SOUNDBOARD_DEFAULT_MAX_DURATION_MS,
 	max_soundboard_sounds_per_guild: SOUNDBOARD_DEFAULT_MAX_SOUNDS,
 	max_soundboard_plays_per_second: SOUNDBOARD_DEFAULT_MAX_PLAYS_PER_SECOND,

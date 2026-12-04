@@ -82,6 +82,8 @@ import {
 	getGuildAuditLogService,
 	getGuildDiscoveryRepository,
 	getGuildDiscoveryService,
+	getGuildMusicService,
+	getGuildMusicSessionService,
 	getGuildRepository,
 	getGuildSoundboardPlayService,
 	getGuildSoundboardService,
@@ -395,6 +397,14 @@ class RequestServices implements RequestScopedServices {
 
 	get entranceSoundPlayService() {
 		return getEntranceSoundPlayService();
+	}
+
+	get guildMusicService() {
+		return getGuildMusicService();
+	}
+
+	get guildMusicSessionService() {
+		return getGuildMusicSessionService();
 	}
 
 	get guildSoundboardService() {
