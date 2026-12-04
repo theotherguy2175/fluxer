@@ -7,6 +7,7 @@ import {makeAutoObservable} from 'mobx';
 const VOLUME_STORAGE_KEY = 'fluxer:music:volume';
 const MUTED_STORAGE_KEY = 'fluxer:music:muted';
 const SOURCES_STORAGE_KEY = 'fluxer:music:sources';
+const COLLAPSED_STORAGE_KEY = 'fluxer:music:collapsed-groups';
 const DEFAULT_SOURCE_KEYS = ['library'];
 
 function readStorage(key: string): string | null {
@@ -48,6 +49,18 @@ function loadSelectedSources(): Record<string, Array<string>> {
 	}
 }
 
+function loadCollapsedGroups(): Record<string, boolean> {
+	try {
+		const parsed: unknown = JSON.parse(readStorage(COLLAPSED_STORAGE_KEY) ?? '{}');
+		if (!parsed || typeof parsed !== 'object') return {};
+		const result: Record<string, boolean> = {};
+		for (const [key, value] of Object.entries(parsed)) if (value === true) result[key] = true;
+		return result;
+	} catch {
+		return {};
+	}
+}
+
 /**
  * A source is identified by a key: `library`, `playlist:<id>`, `navidrome_library` or
  * `navidrome_playlist:<id>`. This turns a key into the request shape the server takes.
@@ -66,6 +79,7 @@ class MusicSession {
 	needsInteraction = false;
 	libraryVersions: Record<string, number> = {};
 	selectedSourceKeys: Record<string, Array<string>> = loadSelectedSources();
+	collapsedGroups: Record<string, boolean> = loadCollapsedGroups();
 
 	constructor() {
 		makeAutoObservable(this, {}, {autoBind: true});
@@ -106,6 +120,29 @@ class MusicSession {
 		const next = current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key];
 		this.selectedSourceKeys = {...this.selectedSourceKeys, [guildId]: next};
 		writeStorage(SOURCES_STORAGE_KEY, JSON.stringify(this.selectedSourceKeys));
+	}
+
+	/** Ticks or clears several sources at once (a whole group). */
+	setSources(guildId: string, keys: ReadonlyArray<string>, selected: boolean): void {
+		const current = this.selectedSources(guildId);
+		const next = selected
+			? [...current, ...keys.filter((key) => !current.includes(key))]
+			: current.filter((key) => !keys.includes(key));
+		this.selectedSourceKeys = {...this.selectedSourceKeys, [guildId]: next};
+		writeStorage(SOURCES_STORAGE_KEY, JSON.stringify(this.selectedSourceKeys));
+	}
+
+	isGroupCollapsed(guildId: string, groupId: string): boolean {
+		return this.collapsedGroups[`${guildId}:${groupId}`] === true;
+	}
+
+	toggleGroupCollapsed(guildId: string, groupId: string): void {
+		const key = `${guildId}:${groupId}`;
+		const next = {...this.collapsedGroups};
+		if (next[key]) delete next[key];
+		else next[key] = true;
+		this.collapsedGroups = next;
+		writeStorage(COLLAPSED_STORAGE_KEY, JSON.stringify(next));
 	}
 
 	bumpLibrary(guildId: string): void {

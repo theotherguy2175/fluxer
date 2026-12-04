@@ -25,8 +25,8 @@ import type {HonoApp} from '../../../types/HonoEnv';
 import {Validator} from '../../../Validator';
 import {serializeMusicTrack} from '../GuildMusicController';
 import {verifyMusicStreamToken} from './MusicStreamToken';
-import type {SubsonicAlbum, SubsonicPlaylist, SubsonicSong} from './SubsonicClient';
-import {getSubsonicClient, subsonicCoverUrl} from './SubsonicProvider';
+import type {SubsonicAlbum, SubsonicClient, SubsonicPlaylist, SubsonicSong} from './SubsonicClient';
+import {subsonicCoverUrl} from './SubsonicProvider';
 
 const COVER_SIZE_PX = 300;
 const FORWARDED_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified'];
@@ -258,15 +258,15 @@ export function GuildMusicSubsonicController(app: HonoApp) {
 	// because an <audio>/<img> element cannot send an Authorization header. The token names the guild it
 	// was issued for, and the proxy refuses it once that guild no longer has Navidrome switched on.
 	const proxy = async (
-		service: {isNavidromeActiveForGuild(guildId: ReturnType<typeof createGuildID>): Promise<boolean>},
+		service: {activeNavidromeClient(guildId: ReturnType<typeof createGuildID>): Promise<SubsonicClient | null>},
 		token: string,
 		kind: 'stream' | 'cover',
 		range: string | null,
 		signal: AbortSignal,
 	): Promise<Response> => {
-		const client = getSubsonicClient();
 		const claims = verifyMusicStreamToken(Config.mediaProxy.secretKey, token, kind);
-		if (!client || !claims || !(await service.isNavidromeActiveForGuild(createGuildID(BigInt(claims.guildId))))) {
+		const client = claims ? await service.activeNavidromeClient(createGuildID(BigInt(claims.guildId))) : null;
+		if (!claims || !client) {
 			return new Response('Not found', {status: 404});
 		}
 		let upstream: Response;

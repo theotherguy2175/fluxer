@@ -43,3 +43,32 @@ describe('MusicSession selected sources', () => {
 		expect(MusicSession.selectedSources('g1')).toEqual([]);
 	});
 });
+
+describe('MusicSession source groups', () => {
+	beforeEach(() => {
+		MusicSession.selectedSourceKeys = {};
+		MusicSession.collapsedGroups = {};
+	});
+
+	it('ticks a whole group without duplicating sources that were already ticked', () => {
+		MusicSession.toggleSource('g1', 'playlist:1');
+		MusicSession.setSources('g1', ['playlist:1', 'playlist:2', 'playlist:3'], true);
+		expect(MusicSession.selectedSources('g1')).toEqual(['library', 'playlist:1', 'playlist:2', 'playlist:3']);
+	});
+
+	it('clears only the sources of that group', () => {
+		MusicSession.setSources('g1', ['playlist:1', 'playlist:2'], true);
+		MusicSession.setSources('g1', ['playlist:1', 'playlist:2'], false);
+		expect(MusicSession.selectedSources('g1')).toEqual(['library']);
+	});
+
+	it('remembers collapsed groups per community', () => {
+		expect(MusicSession.isGroupCollapsed('g1', 'playlists')).toBe(false);
+		MusicSession.toggleGroupCollapsed('g1', 'playlists');
+		expect(MusicSession.isGroupCollapsed('g1', 'playlists')).toBe(true);
+		expect(MusicSession.isGroupCollapsed('g2', 'playlists')).toBe(false);
+		expect(MusicSession.isGroupCollapsed('g1', 'navidrome')).toBe(false);
+		MusicSession.toggleGroupCollapsed('g1', 'playlists');
+		expect(MusicSession.isGroupCollapsed('g1', 'playlists')).toBe(false);
+	});
+});

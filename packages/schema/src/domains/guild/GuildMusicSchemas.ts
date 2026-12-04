@@ -233,18 +233,43 @@ export const SubsonicStatusResponse = z.object({
 });
 
 export const GuildMusicSettingsResponse = z.object({
-	instance_navidrome_available: z
-		.boolean()
-		.describe('Whether the instance has a Navidrome server connected and this guild is allowed to use it'),
 	navidrome_enabled: z.boolean(),
 	navidrome_add_permission: z.enum(MUSIC_NAVIDROME_ADD_PERMISSIONS),
+	navidrome_url: z.string().nullable().describe('The Navidrome server this community connected, if any'),
+	navidrome_username: z.string().nullable(),
+	navidrome_password_set: z.boolean().describe('Whether a password is stored. The password itself is never returned.'),
 });
 
 export const GuildMusicSettingsUpdateRequest = z.object({
 	navidrome_enabled: z.boolean().optional(),
 	navidrome_add_permission: z.enum(MUSIC_NAVIDROME_ADD_PERMISSIONS).optional(),
+	navidrome_url: z
+		.string()
+		.max(2048)
+		.nullish()
+		.describe('Server address. Clearing it disconnects and forgets the login.'),
+	navidrome_username: z.string().max(128).nullish(),
+	navidrome_password: z
+		.string()
+		.max(256)
+		.nullish()
+		.describe('Write-only. Omit to keep the stored password; changing the server address requires sending it again.'),
 });
 
+export const NavidromeTestRequest = z.object({
+	url: z.string().min(1).max(2048),
+	username: z.string().min(1).max(128),
+	password: z.string().max(256).nullish().describe('Omit to test with the stored password for the same server.'),
+});
+
+export const NavidromeTestResponse = z.object({
+	ok: z.boolean(),
+	server: z.string().nullable().describe('Server software and version, when the test succeeded'),
+	error: z.enum(['invalid_url', 'blocked', 'unreachable', 'auth_failed', 'no_password']).nullable(),
+});
+
+export type NavidromeTestRequest = z.infer<typeof NavidromeTestRequest>;
+export type NavidromeTestResponse = z.infer<typeof NavidromeTestResponse>;
 export type GuildMusicSettingsResponse = z.infer<typeof GuildMusicSettingsResponse>;
 export type GuildMusicSettingsUpdateRequest = z.infer<typeof GuildMusicSettingsUpdateRequest>;
 

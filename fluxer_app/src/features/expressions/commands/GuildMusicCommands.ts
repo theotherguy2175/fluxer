@@ -11,6 +11,7 @@ import type {
 	GuildMusicPlaylistResponse,
 	GuildMusicSettingsResponse,
 	GuildMusicSettingsUpdateRequest,
+	NavidromeTestResponse,
 	GuildMusicTrackResponse,
 	MusicStateResponse,
 	SubsonicAddTracksResponse,
@@ -104,6 +105,16 @@ export async function navidromeStatus(guildId: string): Promise<SubsonicStatusRe
 
 export async function getSettings(guildId: string): Promise<GuildMusicSettingsResponse> {
 	const response = await http.get<GuildMusicSettingsResponse>(Endpoints.GUILD_MUSIC_SETTINGS(guildId));
+	return response.body;
+}
+
+export async function testNavidrome(
+	guildId: string,
+	body: {url: string; username: string; password?: string | null},
+): Promise<NavidromeTestResponse> {
+	const response = await http.post<NavidromeTestResponse>(`${Endpoints.GUILD_MUSIC_SETTINGS(guildId)}/navidrome/test`, {
+		body,
+	});
 	return response.body;
 }
 

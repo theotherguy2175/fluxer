@@ -3,12 +3,12 @@
 import crypto from 'node:crypto';
 import {describe, expect, it, vi} from 'vitest';
 import {createMusicStreamToken, verifyMusicStreamToken} from '../music/subsonic/MusicStreamToken';
-import {loadSubsonicConfig, SubsonicClient, type SubsonicConfig} from '../music/subsonic/SubsonicClient';
+import {SubsonicClient, type SubsonicConfig} from '../music/subsonic/SubsonicClient';
 
 const SECRET = 'test-secret';
 
 function config(overrides: Partial<SubsonicConfig> = {}): SubsonicConfig {
-	return {baseUrl: 'http://navidrome.test', username: 'fluxer', password: 'pw', allowedGuilds: 'all', ...overrides};
+	return {baseUrl: 'http://navidrome.test', username: 'fluxer', password: 'pw', ...overrides};
 }
 
 function jsonResponse(payload: Record<string, unknown>): Response {
@@ -70,33 +70,6 @@ describe('MusicStreamToken binding', () => {
 		);
 		const signature = crypto.createHmac('sha256', SECRET).update(`fluxer:music-stream:v1:${body}`).digest('base64url');
 		expect(verifyMusicStreamToken(SECRET, `${body}.${signature}`, 'stream')).toBeNull();
-	});
-});
-
-describe('loadSubsonicConfig', () => {
-	it('is null unless the URL, user and password are all set', () => {
-		expect(loadSubsonicConfig({})).toBeNull();
-		expect(loadSubsonicConfig({FLUXER_NAVIDROME_URL: 'http://n', FLUXER_NAVIDROME_USER: 'u'})).toBeNull();
-	});
-
-	it('trims the trailing slash and parses the guild allowlist', () => {
-		const loaded = loadSubsonicConfig({
-			FLUXER_NAVIDROME_URL: 'http://n///',
-			FLUXER_NAVIDROME_USER: 'u',
-			FLUXER_NAVIDROME_PASSWORD: 'p',
-			FLUXER_NAVIDROME_GUILDS: '1, 2',
-		});
-		expect(loaded?.baseUrl).toBe('http://n');
-		expect(new SubsonicClient(loaded as SubsonicConfig).isGuildAllowed('2')).toBe(true);
-		expect(new SubsonicClient(loaded as SubsonicConfig).isGuildAllowed('3')).toBe(false);
-	});
-
-	it('allows every guild with a wildcard, and none when the list is empty', () => {
-		const base = {FLUXER_NAVIDROME_URL: 'http://n', FLUXER_NAVIDROME_USER: 'u', FLUXER_NAVIDROME_PASSWORD: 'p'};
-		const wildcard = loadSubsonicConfig({...base, FLUXER_NAVIDROME_GUILDS: '*'}) as SubsonicConfig;
-		const none = loadSubsonicConfig(base) as SubsonicConfig;
-		expect(new SubsonicClient(wildcard).isGuildAllowed('42')).toBe(true);
-		expect(new SubsonicClient(none).isGuildAllowed('42')).toBe(false);
 	});
 });
 

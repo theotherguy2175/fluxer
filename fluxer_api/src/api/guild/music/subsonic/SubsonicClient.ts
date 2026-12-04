@@ -2,12 +2,12 @@
 
 import crypto from 'node:crypto';
 import {BadGatewayError} from '@fluxer/errors/src/domains/core/BadGatewayError';
+import {guardedFetch} from './NavidromeNetwork';
 
 export interface SubsonicConfig {
 	baseUrl: string;
 	username: string;
 	password: string;
-	allowedGuilds: ReadonlySet<string> | 'all';
 }
 
 export interface SubsonicSong {
@@ -45,20 +45,13 @@ export class SubsonicError extends BadGatewayError {
 	}
 }
 
+/** Navidrome rejected the username or password. */
+export class SubsonicAuthError extends SubsonicError {}
+
 const REQUEST_TIMEOUT_MS = 15_000;
 const API_VERSION = '1.16.1';
 
 type RawRecord = Record<string, unknown>;
-
-export function loadSubsonicConfig(env: NodeJS.ProcessEnv = process.env): SubsonicConfig | null {
-	const baseUrl = env['FLUXER_NAVIDROME_URL']?.trim().replace(/\/+$/, '');
-	const username = env['FLUXER_NAVIDROME_USER']?.trim();
-	const password = env['FLUXER_NAVIDROME_PASSWORD'];
-	if (!baseUrl || !username || !password) return null;
-	const rawGuilds = (env['FLUXER_NAVIDROME_GUILDS'] ?? '').split(',').map((value) => value.trim());
-	const allowedGuilds = rawGuilds.includes('*') ? 'all' : new Set(rawGuilds.filter((value) => value.length > 0));
-	return {baseUrl, username, password, allowedGuilds};
-}
 
 function str(value: unknown): string | null {
 	return typeof value === 'string' && value.length > 0 ? value : null;
@@ -112,12 +105,8 @@ function mapPlaylist(raw: RawRecord): SubsonicPlaylist {
 export class SubsonicClient {
 	constructor(
 		private readonly config: SubsonicConfig,
-		private readonly fetchImpl: typeof fetch = fetch,
+		private readonly fetchImpl: typeof fetch = guardedFetch,
 	) {}
-
-	isGuildAllowed(guildId: string): boolean {
-		return this.config.allowedGuilds === 'all' || this.config.allowedGuilds.has(guildId);
-	}
 
 	private url(endpoint: string, params: Record<string, string | number> = {}): string {
 		const salt = crypto.randomBytes(8).toString('hex');
@@ -150,10 +139,20 @@ export class SubsonicClient {
 		}
 		const payload = body['subsonic-response'];
 		if (!payload || payload['status'] !== 'ok') {
-			const error = payload?.['error'] as {message?: string} | undefined;
+			const error = payload?.['error'] as {code?: number; message?: string} | undefined;
+			if (error?.code === 40 || error?.code === 41)
+				throw new SubsonicAuthError(error.message ?? 'Wrong username or password');
 			throw new SubsonicError(error?.message ?? 'Navidrome request failed');
 		}
 		return payload;
+	}
+
+	/** Checks the address and login. Returns the server software and version for display. */
+	async ping(): Promise<string> {
+		const payload = await this.call('ping');
+		const type = typeof payload['type'] === 'string' ? payload['type'] : 'Subsonic';
+		const version = typeof payload['serverVersion'] === 'string' ? ` ${payload['serverVersion']}` : '';
+		return `${type}${version}`;
 	}
 
 	async search(query: string): Promise<{albums: Array<SubsonicAlbum>; songs: Array<SubsonicSong>}> {

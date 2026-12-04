@@ -52,9 +52,10 @@ import {GuildMusicTrack} from '../../models/GuildMusicTrack';
 import {getCachedUserPartialResponses} from '../../user/UserCacheHelpers';
 import {requirePermission} from '../../utils/PermissionUtils';
 import type {GuildMusicPlaylist, GuildMusicRepository} from './GuildMusicRepository';
-import type {SubsonicSong} from './subsonic/SubsonicClient';
+import {SubsonicAuthError, SubsonicClient, type SubsonicSong} from './subsonic/SubsonicClient';
 import {createMusicStreamToken} from './subsonic/MusicStreamToken';
-import {isSubsonicAvailableFor, requireSubsonicClient} from './subsonic/SubsonicProvider';
+import {decryptNavidromePassword, encryptNavidromePassword} from './subsonic/NavidromeCredentials';
+import {checkNavidromeUrl, normalizeNavidromeUrl} from './subsonic/NavidromeNetwork';
 
 // Queue-only Navidrome rows older than this are removed. A session lives at most 12 h per activity.
 const QUEUE_ROW_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -288,7 +289,29 @@ export class GuildMusicService {
 			enabled: row?.navidrome_enabled === true,
 			addPermission: normalizeNavidromeAddPermission(row?.navidrome_add_permission),
 			version: row?.version ?? 0,
+			url: row?.navidrome_url ?? null,
+			username: row?.navidrome_username ?? null,
+			passwordBlob: row?.navidrome_password ?? null,
 		};
+	}
+
+	private readonly navidromeClients = new Map<string, {version: number; client: SubsonicClient}>();
+
+	/** The community's own Navidrome connection, or null when it has not been set up (or cannot be decrypted). */
+	private navidromeClientFor(
+		guildId: GuildID,
+		settings: Awaited<ReturnType<GuildMusicService['loadNavidromeSettings']>>,
+	): SubsonicClient | null {
+		if (!settings.url || !settings.username) return null;
+		const key = guildId.toString();
+		const cached = this.navidromeClients.get(key);
+		if (cached && cached.version === settings.version) return cached.client;
+		const password = decryptNavidromePassword(settings.passwordBlob);
+		if (!password) return null;
+		if (this.navidromeClients.size >= 500) this.navidromeClients.clear();
+		const client = new SubsonicClient({baseUrl: settings.url, username: settings.username, password});
+		this.navidromeClients.set(key, {version: settings.version, client});
+		return client;
 	}
 
 	private navidromeAddPermissionFlag(level: MusicNavidromeAddPermission): bigint {
@@ -302,7 +325,7 @@ export class GuildMusicService {
 		}
 	}
 
-	/** What the music popover needs to know: is Navidrome usable here, and who may add from it. */
+	/** What the music popover needs to know: is Navidrome usable here, and who may use it. */
 	async navidromeStatus(
 		userId: UserID,
 		guildId: GuildID,
@@ -310,30 +333,46 @@ export class GuildMusicService {
 		await this.gatewayService.getGuildData({guildId, userId});
 		const settings = await this.loadNavidromeSettings(guildId);
 		return {
-			enabled: this.instanceLimits().enabled && isSubsonicAvailableFor(guildId) && settings.enabled,
+			enabled: this.instanceLimits().enabled && settings.enabled && this.navidromeClientFor(guildId, settings) != null,
 			add_permission: settings.addPermission,
 		};
 	}
 
-	/** Checks the user is in the guild and Navidrome is on for it (instance and community), then returns the client. */
+	/** Checks the user is in the guild and the community has Navidrome connected and on, then returns its client. */
 	async assertSubsonicAccess(userId: UserID, guildId: GuildID) {
 		this.assertEnabled();
-		const client = requireSubsonicClient(guildId);
 		await this.gatewayService.getGuildData({guildId, userId});
 		const settings = await this.loadNavidromeSettings(guildId);
-		if (!settings.enabled) {
+		const client = settings.enabled ? this.navidromeClientFor(guildId, settings) : null;
+		if (!client) {
 			throw new FeatureTemporarilyDisabledError();
 		}
 		return client;
 	}
 
+	/** The client for stream and cover requests, or null the moment the community turns Navidrome off. */
+	async activeNavidromeClient(guildId: GuildID): Promise<SubsonicClient | null> {
+		if (!this.instanceLimits().enabled) return null;
+		const settings = await this.loadNavidromeSettings(guildId);
+		return settings.enabled ? this.navidromeClientFor(guildId, settings) : null;
+	}
+
+	async isNavidromeActiveForGuild(guildId: GuildID): Promise<boolean> {
+		return (await this.activeNavidromeClient(guildId)) != null;
+	}
+
 	async getSettings(userId: UserID, guildId: GuildID) {
 		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.MANAGE_GUILD});
-		const settings = await this.loadNavidromeSettings(guildId);
+		return this.settingsView(await this.loadNavidromeSettings(guildId));
+	}
+
+	private settingsView(settings: Awaited<ReturnType<GuildMusicService['loadNavidromeSettings']>>) {
 		return {
-			instance_navidrome_available: isSubsonicAvailableFor(guildId),
 			navidrome_enabled: settings.enabled,
 			navidrome_add_permission: settings.addPermission,
+			navidrome_url: settings.url,
+			navidrome_username: settings.username,
+			navidrome_password_set: settings.passwordBlob != null,
 		};
 	}
 
@@ -342,22 +381,99 @@ export class GuildMusicService {
 		guildId: GuildID;
 		navidromeEnabled?: boolean;
 		navidromeAddPermission?: MusicNavidromeAddPermission;
+		navidromeUrl?: string | null;
+		navidromeUsername?: string | null;
+		navidromePassword?: string | null;
 	}) {
 		const {userId, guildId} = params;
 		this.assertEnabled();
 		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.MANAGE_GUILD});
-		if (params.navidromeEnabled === true && !isSubsonicAvailableFor(guildId)) {
+		const current = await this.loadNavidromeSettings(guildId);
+		let url = current.url;
+		let username = current.username;
+		let passwordBlob = current.passwordBlob;
+		if (params.navidromeUrl !== undefined) {
+			const requested = params.navidromeUrl?.trim() ?? '';
+			if (requested === '') {
+				url = null;
+			} else {
+				const normalized = normalizeNavidromeUrl(requested);
+				if (!normalized) {
+					throw InputValidationError.fromCode('navidrome_url', ValidationErrorCodes.INVALID_URL_FORMAT);
+				}
+				if ((await checkNavidromeUrl(normalized)) !== 'ok') {
+					throw InputValidationError.fromCode('navidrome_url', ValidationErrorCodes.URL_NOT_PUBLICLY_ROUTABLE);
+				}
+				url = normalized;
+			}
+		}
+		if (params.navidromeUsername !== undefined) {
+			username = params.navidromeUsername?.trim() || null;
+		}
+		if (params.navidromePassword !== undefined) {
+			passwordBlob = params.navidromePassword ? encryptNavidromePassword(params.navidromePassword) : null;
+		} else if (url !== current.url) {
+			// A stored password must never be sent to a different server than the one it was saved for.
+			passwordBlob = null;
+		}
+		if (url === null) {
+			username = null;
+			passwordBlob = null;
+		}
+		const connected = url != null && username != null && passwordBlob != null;
+		const enabled = connected && (params.navidromeEnabled ?? current.enabled);
+		if (params.navidromeEnabled === true && !connected) {
 			throw new FeatureTemporarilyDisabledError();
 		}
-		const current = await this.loadNavidromeSettings(guildId);
-		await this.repository.upsertSettings({
+		const next = {
 			guild_id: guildId,
-			navidrome_enabled: params.navidromeEnabled ?? current.enabled,
+			navidrome_enabled: enabled,
 			navidrome_add_permission: params.navidromeAddPermission ?? current.addPermission,
+			navidrome_url: url,
+			navidrome_username: username,
+			navidrome_password: passwordBlob,
 			version: current.version + 1,
-		});
+		};
+		await this.repository.upsertSettings(next);
+		this.navidromeClients.delete(guildId.toString());
 		await this.dispatchLibraryUpdate(guildId);
-		return this.getSettings(userId, guildId);
+		return this.settingsView(await this.loadNavidromeSettings(guildId));
+	}
+
+	/**
+	 * Tries a Navidrome address and login without saving anything. The stored password is only used for the
+	 * server it was saved for, so this can never be turned into a way to send it somewhere else.
+	 */
+	async testNavidromeConnection(params: {
+		userId: UserID;
+		guildId: GuildID;
+		url: string;
+		username: string;
+		password?: string | null;
+	}): Promise<{
+		ok: boolean;
+		server: string | null;
+		error: 'invalid_url' | 'blocked' | 'unreachable' | 'auth_failed' | 'no_password' | null;
+	}> {
+		const {userId, guildId} = params;
+		this.assertEnabled();
+		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.MANAGE_GUILD});
+		const normalized = normalizeNavidromeUrl(params.url);
+		if (!normalized) return {ok: false, server: null, error: 'invalid_url'};
+		if ((await checkNavidromeUrl(normalized)) !== 'ok') return {ok: false, server: null, error: 'blocked'};
+		const current = await this.loadNavidromeSettings(guildId);
+		const password = params.password
+			? params.password
+			: normalized === current.url
+				? decryptNavidromePassword(current.passwordBlob)
+				: null;
+		if (!password) return {ok: false, server: null, error: 'no_password'};
+		try {
+			const server = await new SubsonicClient({baseUrl: normalized, username: params.username.trim(), password}).ping();
+			return {ok: true, server, error: null};
+		} catch (error) {
+			return {ok: false, server: null, error: error instanceof SubsonicAuthError ? 'auth_failed' : 'unreachable'};
+		}
 	}
 
 	/** Tracks a member can see and that count toward the library limit (queue-only Navidrome rows are hidden). */
@@ -381,18 +497,12 @@ export class GuildMusicService {
 		return ids.map((id) => id.toString()).filter((id) => playable.has(id));
 	}
 
-	/** Whether Navidrome is currently usable for the guild: instance on, guild allowed, community switch on. */
-	async isNavidromeActiveForGuild(guildId: GuildID): Promise<boolean> {
-		if (!this.instanceLimits().enabled || !isSubsonicAvailableFor(guildId)) return false;
-		return (await this.loadNavidromeSettings(guildId)).enabled;
-	}
-
 	/** Navidrome must be on for the guild and the user must hold the community's chosen permission. */
 	private async assertNavidromeUse(userId: UserID, guildId: GuildID) {
 		this.assertEnabled();
-		const client = requireSubsonicClient(guildId);
 		const settings = await this.loadNavidromeSettings(guildId);
-		if (!settings.enabled) {
+		const client = settings.enabled ? this.navidromeClientFor(guildId, settings) : null;
+		if (!client) {
 			throw new FeatureTemporarilyDisabledError();
 		}
 		await requirePermission(this.gatewayService, {

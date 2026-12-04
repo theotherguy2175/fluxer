@@ -8,11 +8,17 @@ import Permission from '@app/features/permissions/state/Permission';
 import {Logger} from '@app/features/platform/utils/AppLogger';
 import {Slider} from '@app/features/ui/components/Slider';
 import styles from '@app/features/voice/components/MusicMenu.module.css';
+import {MusicSourceList, type SourceGroup, type SourceItem} from '@app/features/voice/components/MusicSourceList';
 import {NavidromeBrowser} from '@app/features/voice/components/NavidromeBrowser';
 import MusicPlaybackEngine from '@app/features/voice/engine/MusicPlaybackEngine';
 import MusicSession, {sourceRefFromKey} from '@app/features/voice/state/MusicSession';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
-import {MUSIC_MAX_BYTES, MUSIC_TRACK_EXTENSIONS} from '@fluxer/constants/src/MusicConstants';
+import {
+	MUSIC_MAX_BYTES,
+	MUSIC_MAX_PLAYLIST_TRACKS,
+	MUSIC_PLAYLIST_NAME_MAX_LENGTH,
+	MUSIC_TRACK_EXTENSIONS,
+} from '@fluxer/constants/src/MusicConstants';
 import type {
 	GuildMusicLibraryResponse,
 	GuildMusicTrackResponse,
@@ -84,6 +90,34 @@ const SHUFFLE_SELECTED_DESCRIPTOR = msg({
 	message: 'Shuffle',
 	comment: 'Button that plays the ticked music sources in random order.',
 });
+const PLAYLISTS_GROUP_DESCRIPTOR = msg({
+	message: 'Playlists',
+	comment: 'Title of the group of community playlists in the music sources list.',
+});
+const NEW_PLAYLIST_DESCRIPTOR = msg({
+	message: 'New playlist',
+	comment: 'Button that starts making a community music playlist from library songs.',
+});
+const NO_PLAYLISTS_DESCRIPTOR = msg({
+	message: 'No playlists yet. Make one from the songs in your library.',
+	comment: 'Shown inside the empty playlists group of the music sources list.',
+});
+const PLAYLIST_NAME_PLACEHOLDER_DESCRIPTOR = msg({
+	message: 'Playlist name',
+	comment: 'Placeholder of the field where a new community music playlist is named.',
+});
+const SAVE_PLAYLIST_DESCRIPTOR = msg({
+	message: 'Save playlist',
+	comment: 'Button that saves a new community music playlist.',
+});
+const PICKED_SONGS_DESCRIPTOR = msg({
+	message: '{count, plural, one {# song picked} other {# songs picked}}',
+	comment: 'Shown while making a playlist: how many songs are ticked. {count} is a number.',
+});
+const PICK_SONGS_HINT_DESCRIPTOR = msg({
+	message: 'Tick the songs to put in the playlist, in the order you want them.',
+	comment: 'Hint shown above the song list while making a new community music playlist.',
+});
 const BACK_DESCRIPTOR = msg({message: 'Back', comment: 'Button that returns to the main music menu.'});
 const COMMUNITY_LIBRARY_DESCRIPTOR = msg({
 	message: 'Community library',
@@ -113,10 +147,6 @@ const PICK_SOURCES_DESCRIPTOR = msg({
 const SELECTED_COUNT_DESCRIPTOR = msg({
 	message: '{count, plural, one {# source selected} other {# sources selected}}',
 	comment: 'Hint under the music sources showing how many are ticked. {count} is a number.',
-});
-const COMMUNITY_PLAYLIST_META_DESCRIPTOR = msg({
-	message: 'Playlist · {count, plural, one {# song} other {# songs}}',
-	comment: 'Description of a community playlist music source. {count} is a number.',
 });
 const EMPTY_LIBRARY_DESCRIPTOR = msg({
 	message: 'No songs yet. Add one to get started.',
@@ -173,7 +203,9 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 	const [scrubMs, setScrubMs] = useState<number | null>(null);
 	const seekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const [navidromeStatus, setNavidromeStatus] = useState<SubsonicStatusResponse | null>(null);
-	const [view, setView] = useState<'main' | 'songs' | 'navidrome'>('main');
+	const [view, setView] = useState<'main' | 'songs' | 'navidrome' | 'newPlaylist'>('main');
+	const [playlistName, setPlaylistName] = useState('');
+	const [pickedTrackIds, setPickedTrackIds] = useState<Array<string>>([]);
 	const [navidromePlaylists, setNavidromePlaylists] = useState<Array<SubsonicPlaylist>>([]);
 	const libraryVersion = MusicSession.libraryVersion(guildId);
 
@@ -297,35 +329,82 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 
 	const tracks = library?.tracks ?? [];
 	const playlists = library?.playlists ?? [];
+
+	const handleDeletePlaylist = (playlistId: string) =>
+		run(async () => {
+			await GuildMusicCommands.removePlaylist(guildId, playlistId);
+			setLibrary(await GuildMusicCommands.list(guildId));
+		});
+
+	const startNewPlaylist = () => {
+		setPlaylistName('');
+		setPickedTrackIds([]);
+		setView('newPlaylist');
+	};
+
+	const savePlaylist = () =>
+		run(async () => {
+			const created = await GuildMusicCommands.createPlaylist(guildId, {
+				name: playlistName.trim(),
+				trackIds: pickedTrackIds,
+			});
+			setLibrary(await GuildMusicCommands.list(guildId));
+			// Tick the new playlist so Play and Shuffle use it straight away.
+			MusicSession.setSources(guildId, [`playlist:${created.id}`], true);
+			setView('main');
+		});
+
+	const togglePicked = (trackId: string) =>
+		setPickedTrackIds((current) =>
+			current.includes(trackId) ? current.filter((id) => id !== trackId) : [...current, trackId],
+		);
 	const current = state?.current_track ?? null;
 	const isPlaying = state?.status === 'playing';
 	const hasSession = state != null && state.status !== 'stopped' && current != null;
 	const durationMs = current?.duration_ms ?? 0;
 	const repeat = state?.repeat ?? 'off';
 
-	const sourceItems: Array<{key: string; title: string; meta: string}> = [
-		{
-			key: 'library',
-			title: i18n._(COMMUNITY_LIBRARY_DESCRIPTOR),
-			meta: i18n._(SONG_COUNT_DESCRIPTOR, {count: tracks.length}),
-		},
-		...playlists.map((playlist) => ({
+	const libraryItem: SourceItem = {
+		key: 'library',
+		title: i18n._(COMMUNITY_LIBRARY_DESCRIPTOR),
+		meta: i18n._(SONG_COUNT_DESCRIPTOR, {count: tracks.length}),
+	};
+	const playlistItems: Array<SourceItem> = playlists.map((playlist) => {
+		const item: SourceItem = {
 			key: `playlist:${playlist.id}`,
 			title: playlist.name,
-			meta: i18n._(COMMUNITY_PLAYLIST_META_DESCRIPTOR, {count: playlist.track_ids.length}),
-		})),
-		...(canUseNavidrome
-			? [
-					{key: 'navidrome_library', title: i18n._(NAVIDROME_MIX_DESCRIPTOR), meta: i18n._(RANDOM_MIX_META_DESCRIPTOR)},
-					...navidromePlaylists.map((playlist) => ({
-						key: `navidrome_playlist:${playlist.id}`,
-						title: playlist.name,
-						meta: i18n._(NAVIDROME_PLAYLIST_META_DESCRIPTOR, {count: playlist.song_count}),
-					})),
-				]
-			: []),
-	];
-	const knownKeys = new Set(sourceItems.map((item) => item.key));
+			meta: i18n._(SONG_COUNT_DESCRIPTOR, {count: playlist.track_ids.length}),
+		};
+		if (canManage) item.onDelete = () => void handleDeletePlaylist(playlist.id);
+		return item;
+	});
+	const navidromeItems: Array<SourceItem> = canUseNavidrome
+		? [
+				{key: 'navidrome_library', title: i18n._(NAVIDROME_MIX_DESCRIPTOR), meta: i18n._(RANDOM_MIX_META_DESCRIPTOR)},
+				...navidromePlaylists.map((playlist) => ({
+					key: `navidrome_playlist:${playlist.id}`,
+					title: playlist.name,
+					meta: i18n._(NAVIDROME_PLAYLIST_META_DESCRIPTOR, {count: playlist.song_count}),
+				})),
+			]
+		: [];
+	const sourceGroups: Array<SourceGroup> = [];
+	if (playlistItems.length > 0 || canAdd) {
+		const playlistGroup: SourceGroup = {
+			id: 'playlists',
+			title: i18n._(PLAYLISTS_GROUP_DESCRIPTOR),
+			items: playlistItems,
+			emptyText: i18n._(NO_PLAYLISTS_DESCRIPTOR),
+		};
+		if (canAdd && tracks.length > 0) {
+			playlistGroup.action = {label: i18n._(NEW_PLAYLIST_DESCRIPTOR), onClick: () => startNewPlaylist()};
+		}
+		sourceGroups.push(playlistGroup);
+	}
+	if (navidromeItems.length > 0) {
+		sourceGroups.push({id: 'navidrome', title: i18n._(NAVIDROME_DESCRIPTOR), items: navidromeItems});
+	}
+	const knownKeys = new Set([libraryItem, ...sourceGroups.flatMap((group) => group.items)].map((item) => item.key));
 	const selectedKeys = MusicSession.selectedSources(guildId).filter((key) => knownKeys.has(key));
 
 	const playSelected = (shuffle: boolean) => {
@@ -524,6 +603,87 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 					onAdded={() => void GuildMusicCommands.list(guildId).then(setLibrary)}
 					data-flx="voice.music-menu.navidrome-browser"
 				/>
+			) : view === 'newPlaylist' ? (
+				<div className={styles.body} data-flx="voice.music-menu.new-playlist-body">
+					<div className={styles.sectionHeader} data-flx="voice.music-menu.new-playlist-header">
+						<button
+							type="button"
+							className={styles.iconButton}
+							onClick={() => setView('main')}
+							aria-label={i18n._(BACK_DESCRIPTOR)}
+							data-flx="voice.music-menu.new-playlist-back"
+						>
+							<CaretLeftIcon size={16} weight="bold" data-flx="voice.music-menu.new-playlist-caret-left-icon" />
+						</button>
+						<span className={styles.sectionTitle} data-flx="voice.music-menu.new-playlist-title">
+							{i18n._(NEW_PLAYLIST_DESCRIPTOR)}
+						</span>
+						<span className={styles.sectionActions} data-flx="voice.music-menu.new-playlist-actions">
+							<button
+								type="button"
+								className={styles.textButton}
+								disabled={busy || playlistName.trim() === '' || pickedTrackIds.length === 0}
+								onClick={() => void savePlaylist()}
+								data-flx="voice.music-menu.save-playlist"
+							>
+								{i18n._(SAVE_PLAYLIST_DESCRIPTOR)}
+							</button>
+						</span>
+					</div>
+					<input
+						type="text"
+						className={styles.nameInput}
+						value={playlistName}
+						maxLength={MUSIC_PLAYLIST_NAME_MAX_LENGTH}
+						placeholder={i18n._(PLAYLIST_NAME_PLACEHOLDER_DESCRIPTOR)}
+						onChange={(event) => setPlaylistName(event.target.value)}
+						data-flx="voice.music-menu.playlist-name-input"
+					/>
+					<div className={styles.hint} data-flx="voice.music-menu.pick-songs-hint">
+						{pickedTrackIds.length === 0
+							? i18n._(PICK_SONGS_HINT_DESCRIPTOR)
+							: i18n._(PICKED_SONGS_DESCRIPTOR, {count: pickedTrackIds.length})}
+					</div>
+					<ul className={styles.pickList} data-flx="voice.music-menu.pick-list">
+						{tracks.map((track) => {
+							const picked = pickedTrackIds.includes(track.id);
+							const full = pickedTrackIds.length >= MUSIC_MAX_PLAYLIST_TRACKS && !picked;
+							return (
+								<li
+									key={track.id}
+									className={clsx(styles.row, picked && styles.rowCurrent)}
+									data-flx="voice.music-menu.pick-row"
+								>
+									<button
+										type="button"
+										className={styles.sourceMain}
+										aria-pressed={picked}
+										disabled={full}
+										onClick={() => togglePicked(track.id)}
+										data-flx="voice.music-menu.pick-toggle"
+									>
+										<span
+											className={clsx(styles.checkbox, picked && styles.checkboxOn)}
+											aria-hidden="true"
+											data-flx="voice.music-menu.pick-checkbox"
+										>
+											{picked && <CheckIcon size={12} weight="bold" data-flx="voice.music-menu.pick-check-icon" />}
+										</span>
+										<span className={styles.sourceText} data-flx="voice.music-menu.pick-text">
+											<span className={styles.rowTitle} data-flx="voice.music-menu.pick-title">
+												{track.name}
+											</span>
+											<span className={styles.rowMeta} data-flx="voice.music-menu.pick-meta">
+												{track.artist ? `${track.artist} · ` : ''}
+												{formatDuration(track.duration_ms)}
+											</span>
+										</span>
+									</button>
+								</li>
+							);
+						})}
+					</ul>
+				</div>
 			) : view === 'songs' ? (
 				<div className={styles.body} data-flx="voice.music-menu.songs-body">
 					<div className={styles.sectionHeader} data-flx="voice.music-menu.songs-header">
@@ -602,98 +762,74 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 					</ul>
 				</div>
 			) : (
-				<div className={styles.body} data-flx="voice.music-menu.body">
-					<div className={styles.sectionHeader} data-flx="voice.music-menu.section-header">
-						<span className={styles.sectionTitle} data-flx="voice.music-menu.section-title">
-							{i18n._(SOURCES_DESCRIPTOR)}
-						</span>
-						<span className={styles.sectionActions} data-flx="voice.music-menu.section-actions">
-							<button
-								type="button"
-								className={styles.textButton}
-								onClick={() => setView('songs')}
-								data-flx="voice.music-menu.text-button.songs"
-							>
-								{i18n._(LIBRARY_DESCRIPTOR)}
-								<CaretRightIcon size={12} weight="bold" data-flx="voice.music-menu.caret-right-icon" />
-							</button>
-							{canUseNavidrome && (
+				<>
+					<div className={styles.body} data-flx="voice.music-menu.body">
+						<div className={styles.sectionHeader} data-flx="voice.music-menu.section-header">
+							<span className={styles.sectionTitle} data-flx="voice.music-menu.section-title">
+								{i18n._(SOURCES_DESCRIPTOR)}
+							</span>
+							<span className={styles.sectionActions} data-flx="voice.music-menu.section-actions">
 								<button
 									type="button"
 									className={styles.textButton}
-									onClick={() => setView('navidrome')}
-									data-flx="voice.music-menu.text-button.navidrome"
+									onClick={() => setView('songs')}
+									data-flx="voice.music-menu.text-button.songs"
 								>
-									{i18n._(NAVIDROME_DESCRIPTOR)}
-									<CaretRightIcon size={12} weight="bold" data-flx="voice.music-menu.caret-right-icon--2" />
+									{i18n._(LIBRARY_DESCRIPTOR)}
+									<CaretRightIcon size={12} weight="bold" data-flx="voice.music-menu.caret-right-icon" />
 								</button>
-							)}
-						</span>
-					</div>
-					<ul className={styles.list} data-flx="voice.music-menu.sources-list">
-						{sourceItems.map((item) => {
-							const selected = selectedKeys.includes(item.key);
-							return (
-								<li
-									key={item.key}
-									className={clsx(styles.row, selected && styles.rowCurrent)}
-									data-flx="voice.music-menu.source-row"
-								>
+								{canUseNavidrome && (
 									<button
 										type="button"
-										className={styles.sourceMain}
-										aria-pressed={selected}
-										onClick={() => MusicSession.toggleSource(guildId, item.key)}
-										data-flx="voice.music-menu.source-toggle"
+										className={styles.textButton}
+										onClick={() => setView('navidrome')}
+										data-flx="voice.music-menu.text-button.navidrome"
 									>
-										<span
-											className={clsx(styles.checkbox, selected && styles.checkboxOn)}
-											aria-hidden="true"
-											data-flx="voice.music-menu.source-checkbox"
-										>
-											{selected && <CheckIcon size={12} weight="bold" data-flx="voice.music-menu.check-icon" />}
-										</span>
-										<span className={styles.sourceText} data-flx="voice.music-menu.source-text">
-											<span className={styles.rowTitle} data-flx="voice.music-menu.source-title">
-												{item.title}
-											</span>
-											<span className={styles.rowMeta} data-flx="voice.music-menu.source-meta">
-												{item.meta}
-											</span>
-										</span>
+										{i18n._(NAVIDROME_DESCRIPTOR)}
+										<CaretRightIcon size={12} weight="bold" data-flx="voice.music-menu.caret-right-icon--2" />
 									</button>
-								</li>
-							);
-						})}
-					</ul>
-					<div className={styles.playRow} data-flx="voice.music-menu.play-row">
-						<button
-							type="button"
-							className={styles.playButton}
-							disabled={busy || !canControl || selectedKeys.length === 0}
-							onClick={() => playSelected(false)}
-							data-flx="voice.music-menu.play-selected"
-						>
-							<PlayIcon size={16} weight="fill" data-flx="voice.music-menu.play-selected-icon" />
-							{i18n._(PLAY_SELECTED_DESCRIPTOR)}
-						</button>
-						<button
-							type="button"
-							className={clsx(styles.playButton, styles.playButtonSecondary)}
-							disabled={busy || !canControl || selectedKeys.length === 0}
-							onClick={() => playSelected(true)}
-							data-flx="voice.music-menu.shuffle-selected"
-						>
-							<ShuffleIcon size={16} weight="bold" data-flx="voice.music-menu.shuffle-selected-icon" />
-							{i18n._(SHUFFLE_SELECTED_DESCRIPTOR)}
-						</button>
+								)}
+							</span>
+						</div>
+						<MusicSourceList
+							guildId={guildId}
+							library={libraryItem}
+							groups={sourceGroups}
+							selectedKeys={selectedKeys}
+							busy={busy}
+							data-flx="voice.music-menu.source-list"
+						/>
 					</div>
-					<div className={styles.hint} data-flx="voice.music-menu.sources-hint">
-						{selectedKeys.length === 0
-							? i18n._(PICK_SOURCES_DESCRIPTOR)
-							: i18n._(SELECTED_COUNT_DESCRIPTOR, {count: selectedKeys.length})}
+					<div className={styles.footer} data-flx="voice.music-menu.footer">
+						<div className={styles.playRow} data-flx="voice.music-menu.play-row">
+							<button
+								type="button"
+								className={styles.playButton}
+								disabled={busy || !canControl || selectedKeys.length === 0}
+								onClick={() => playSelected(false)}
+								data-flx="voice.music-menu.play-selected"
+							>
+								<PlayIcon size={16} weight="fill" data-flx="voice.music-menu.play-selected-icon" />
+								{i18n._(PLAY_SELECTED_DESCRIPTOR)}
+							</button>
+							<button
+								type="button"
+								className={clsx(styles.playButton, styles.playButtonSecondary)}
+								disabled={busy || !canControl || selectedKeys.length === 0}
+								onClick={() => playSelected(true)}
+								data-flx="voice.music-menu.shuffle-selected"
+							>
+								<ShuffleIcon size={16} weight="bold" data-flx="voice.music-menu.shuffle-selected-icon" />
+								{i18n._(SHUFFLE_SELECTED_DESCRIPTOR)}
+							</button>
+						</div>
+						<div className={styles.hint} data-flx="voice.music-menu.sources-hint">
+							{selectedKeys.length === 0
+								? i18n._(PICK_SOURCES_DESCRIPTOR)
+								: i18n._(SELECTED_COUNT_DESCRIPTOR, {count: selectedKeys.length})}
+						</div>
 					</div>
-				</div>
+				</>
 			)}
 		</div>
 	);

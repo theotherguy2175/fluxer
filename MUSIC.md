@@ -275,3 +275,38 @@ Known and not fixed:
   stop a solo listener's music after a reconnect.
 - If a file's real length is more than 2.5 s shorter than its stored duration (bad tags), the server will not accept
   the end-of-track report; the client retries but the queue can still stall until someone skips.
+
+## Per-community Navidrome connection and playlists (2026-12-04, later still)
+
+The single instance-wide Navidrome (`FLUXER_NAVIDROME_*`) is gone. Each community connects its own server.
+
+- **Settings** (Community Settings > Integrations > Music): server address, username, password, *Test connection*,
+  *Save*, *Disconnect*, the enable switch and "who can use Navidrome". The password is write-only: it is never sent
+  back (`navidrome_password_set` says whether one is stored) and is encrypted at rest (AES-256-GCM, key derived from
+  `auth.connection_initiation_secret`, see `subsonic/NavidromeCredentials.ts`).
+- **Address rules** (`subsonic/NavidromeNetwork.ts`): the address is untrusted input. It must be http(s) with no
+  embedded login, and must resolve to a **public** address, enforced both when saved and again at connect time
+  (the repo's `PublicInternetRequestUrlPolicy`, so a hostname that later resolves internally is refused), and
+  redirects are never followed. A self-hoster whose Navidrome sits on a private address lists its exact hostname in
+  **`FLUXER_MUSIC_PRIVATE_HOSTS`** (comma separated) on the API; only those hosts may resolve privately.
+- **Protecting the stored password**: changing the server address without sending the password again clears it and
+  switches Navidrome off, and *Test connection* only uses the stored password for the very server it was saved for,
+  so a Manage Community member cannot aim the saved login at a different host.
+- **API**: `GET/PATCH /guilds/:id/music-settings` (`navidrome_url`, `navidrome_username`, `navidrome_password`,
+  `navidrome_enabled`, `navidrome_add_permission`; clearing the address disconnects and forgets the login) and
+  `POST /guilds/:id/music-settings/navidrome/test` (rate limited to 5 a minute; returns `ok` plus the server version,
+  or `invalid_url`, `blocked`, `unreachable`, `auth_failed`, `no_password`).
+- **Deploying**: set `FLUXER_MUSIC_PRIVATE_HOSTS` on the API deployment if the community's Navidrome is on a private
+  address, then connect it from the settings tab; nothing else is configured in the environment any more.
+- **Playlists as a submenu**: the Sources list is grouped. *Community library* is a plain row; *Playlists* and
+  *Navidrome* are collapsible groups with a tri-state tick box (tick or clear the whole group) and an "n of m"
+  count. Collapse state is remembered per community. *New playlist* (needs Create Expressions) opens a picker: name
+  it, tick songs from the library in the order you want, save, and the new playlist is ticked for you. Deleting a
+  playlist asks for a second press. Play and Shuffle now sit in a footer so they stay visible however long the
+  list gets.
+- **Verified**: 76 + new server tests (encryption round trip and tamper, address rules, no-redirect fetch, the
+  write-only password, address-change clears the password, test endpoint cases), real-browser runs of the form
+  against the live Navidrome (blocked, invalid, wrong password, good connection, save and enable) and of the
+  playlist flow (create, tick, play, collapse, delete), plus the revocation check (206, then 404 when switched off).
+- **Not done**: renaming a playlist or editing its songs after saving (delete and recreate for now), an instance
+  admin switch to forbid communities from connecting servers at all, per-community audit-log entries.

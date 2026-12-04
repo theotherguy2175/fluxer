@@ -10,6 +10,8 @@ import {
 	GuildMusicPlaylistUpdateRequest,
 	GuildMusicSettingsResponse,
 	GuildMusicSettingsUpdateRequest,
+	NavidromeTestRequest,
+	NavidromeTestResponse,
 	GuildMusicTrackResponse,
 	GuildMusicTrackUpdateRequest,
 	GuildMusicTrackUploadRequest,
@@ -294,6 +296,38 @@ export function GuildMusicController(app: HonoApp) {
 				guildId: createGuildID(ctx.req.valid('param').guild_id),
 				navidromeEnabled: body.navidrome_enabled,
 				navidromeAddPermission: body.navidrome_add_permission,
+				navidromeUrl: body.navidrome_url,
+				navidromeUsername: body.navidrome_username,
+				navidromePassword: body.navidrome_password,
+			});
+			return ctx.json(result, 200);
+		},
+	);
+	app.post(
+		'/guilds/:guild_id/music-settings/navidrome/test',
+		RateLimitMiddleware(RateLimitConfigs.GUILD_MUSIC_NAVIDROME_TEST),
+		LoginRequired,
+		Validator('param', GuildIdParam),
+		Validator('json', NavidromeTestRequest),
+		OpenAPI({
+			operationId: 'test_guild_music_navidrome',
+			summary: 'Test a Navidrome connection',
+			description:
+				'Checks a Navidrome address and login without saving them. The server address must be reachable from the instance and, unless the instance admin allowed it, public. Requires the Manage Guild permission.',
+			requestSchema: NavidromeTestRequest,
+			responseSchema: NavidromeTestResponse,
+			statusCode: 200,
+			security: ['botToken', 'bearerToken', 'sessionToken'],
+			tags: ['Guilds'],
+		}),
+		async (ctx) => {
+			const body = ctx.req.valid('json');
+			const result = await ctx.get('guildMusicService').testNavidromeConnection({
+				userId: ctx.get('user').id,
+				guildId: createGuildID(ctx.req.valid('param').guild_id),
+				url: body.url,
+				username: body.username,
+				password: body.password,
 			});
 			return ctx.json(result, 200);
 		},

@@ -333,6 +333,10 @@ export interface GuildMusicSettingsRow {
 	guild_id: GuildID;
 	navidrome_enabled: Nullish<boolean>;
 	navidrome_add_permission: Nullish<string>;
+	navidrome_url: Nullish<string>;
+	navidrome_username: Nullish<string>;
+	// AES-256-GCM blob; see NavidromeCredentials.ts. Never sent to clients.
+	navidrome_password: Nullish<string>;
 	version: number;
 }
 
@@ -340,6 +344,9 @@ export const GUILD_MUSIC_SETTINGS_COLUMNS = [
 	'guild_id',
 	'navidrome_enabled',
 	'navidrome_add_permission',
+	'navidrome_url',
+	'navidrome_username',
+	'navidrome_password',
 	'version',
 ] as const satisfies ReadonlyArray<keyof GuildMusicSettingsRow>;
 

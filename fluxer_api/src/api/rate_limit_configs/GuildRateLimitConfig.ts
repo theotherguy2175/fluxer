@@ -172,6 +172,10 @@ export const GuildRateLimitConfigs = {
 		bucket: 'guild:music:navidrome::guild_id',
 		config: {limit: 30, windowMs: ms('10 seconds')},
 	} as RouteRateLimitConfig,
+	GUILD_MUSIC_NAVIDROME_TEST: {
+		bucket: 'guild:music:navidrome_test::guild_id',
+		config: {limit: 5, windowMs: ms('1 minute')},
+	} as RouteRateLimitConfig,
 	GUILD_POLL_SETTINGS_GET: {
 		bucket: 'guild:poll_settings:get::guild_id',
 		config: {limit: 60, windowMs: ms('10 seconds')},

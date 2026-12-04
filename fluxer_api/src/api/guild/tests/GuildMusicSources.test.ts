@@ -6,18 +6,12 @@ import {
 	MUSIC_SOURCE_SUBSONIC_STREAM,
 	MUSIC_SOURCE_UPLOAD,
 } from '@fluxer/constants/src/MusicConstants';
-import {afterAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {createGuildID, createMusicPlaylistID, createMusicTrackID, createUserID} from '../../BrandedTypes';
 import {GuildMusicTrack} from '../../models/GuildMusicTrack';
 import {GuildMusicService} from '../music/GuildMusicService';
 import {SubsonicClient, type SubsonicSong} from '../music/subsonic/SubsonicClient';
-import {resetSubsonicClientCache} from '../music/subsonic/SubsonicProvider';
-
-// The real provider reads these on first use, so set them before anything asks for a client.
-process.env['FLUXER_NAVIDROME_URL'] = 'http://navidrome.test';
-process.env['FLUXER_NAVIDROME_USER'] = 'fluxer';
-process.env['FLUXER_NAVIDROME_PASSWORD'] = 'pw';
-process.env['FLUXER_NAVIDROME_GUILDS'] = '*';
+import {encryptNavidromePassword} from '../music/subsonic/NavidromeCredentials';
 
 const fakeClient = {
 	randomSongs: vi.spyOn(SubsonicClient.prototype, 'randomSongs'),
@@ -61,11 +55,6 @@ function song(id: string, overrides: Partial<SubsonicSong> = {}): SubsonicSong {
 	};
 }
 
-afterAll(() => {
-	for (const name of ['URL', 'USER', 'PASSWORD', 'GUILDS']) delete process.env[`FLUXER_NAVIDROME_${name}`];
-	resetSubsonicClientCache();
-});
-
 describe('GuildMusicService.resolveSources', () => {
 	let rows: Array<GuildMusicTrack>;
 	let navidromeEnabled: boolean;
@@ -77,7 +66,6 @@ describe('GuildMusicService.resolveSources', () => {
 	const playlists = new Map<string, {trackIds: Array<ReturnType<typeof createMusicTrackID>>}>();
 
 	beforeEach(() => {
-		resetSubsonicClientCache();
 		rows = [];
 		navidromeEnabled = true;
 		playlists.clear();
@@ -91,6 +79,9 @@ describe('GuildMusicService.resolveSources', () => {
 				guild_id: GUILD,
 				navidrome_enabled: navidromeEnabled,
 				navidrome_add_permission: 'create_expressions',
+				navidrome_url: 'https://navidrome.test',
+				navidrome_username: 'fluxer',
+				navidrome_password: encryptNavidromePassword('pw'),
 				version: 1,
 			}),
 			upsertTrack,
