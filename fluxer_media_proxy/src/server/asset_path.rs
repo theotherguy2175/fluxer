@@ -175,6 +175,8 @@ pub(in crate::server) fn parse_music_track_path(path: &str) -> Option<String> {
         return None;
     }
     Some(format!("music-tracks/{guild_id}/{filename}"))
+}
+
 const OPERATOR_WALL_AVATAR_SIZES: [u16; 7] = [48, 60, 72, 96, 120, 144, 192];
 
 pub(in crate::server) fn parse_operator_wall_avatar_path(path: &str) -> Option<String> {

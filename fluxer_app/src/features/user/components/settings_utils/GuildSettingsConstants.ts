@@ -1,19 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import GuildAuditLogTab from '@app/features/guild/components/modals/guild_tabs/GuildAuditLogTab';
-import GuildBansTab from '@app/features/guild/components/modals/guild_tabs/GuildBansTab';
-import GuildDiscoveryTab from '@app/features/guild/components/modals/guild_tabs/GuildDiscoveryTab';
-import GuildEmojiTab from '@app/features/guild/components/modals/guild_tabs/GuildEmojiTab';
-import GuildInvitesTab from '@app/features/guild/components/modals/guild_tabs/GuildInvitesTab';
-import GuildModerationTab from '@app/features/guild/components/modals/guild_tabs/GuildModerationTab';
-import GuildMusicTab from '@app/features/guild/components/modals/guild_tabs/GuildMusicTab';
-import GuildPollsTab from '@app/features/guild/components/modals/guild_tabs/GuildPollsTab';
-import GuildRolesTab from '@app/features/guild/components/modals/guild_tabs/GuildRolesTab';
-import GuildSoundboardTab from '@app/features/guild/components/modals/guild_tabs/GuildSoundboardTab';
-import GuildStickersTab from '@app/features/guild/components/modals/guild_tabs/GuildStickersTab';
-import GuildVanityURLTab from '@app/features/guild/components/modals/guild_tabs/GuildVanityURLTab';
-import GuildWebhooksTab from '@app/features/guild/components/modals/guild_tabs/GuildWebhooksTab';
-import GuildOverviewTab from '@app/features/guild/components/modals/guild_tabs/guild_overview_tab';
 import {
 	EXPRESSIONS_DESCRIPTOR as EXPRESSIONS_CATEGORY_DESCRIPTOR,
 	INTEGRATIONS_DESCRIPTOR as INTEGRATIONS_CATEGORY_DESCRIPTOR,
@@ -211,7 +197,6 @@ const GUILD_SETTINGS_TABS_DESCRIPTORS: Array<GuildSettingsTabDescriptor> = [
 		category: 'expressions',
 		label: SOUNDBOARD_DESCRIPTOR,
 		icon: SpeakerHighIcon,
-		component: GuildSoundboardTab,
 		permission: [Permissions.CREATE_EXPRESSIONS, Permissions.MANAGE_EXPRESSIONS],
 	},
 	{
@@ -219,7 +204,6 @@ const GUILD_SETTINGS_TABS_DESCRIPTORS: Array<GuildSettingsTabDescriptor> = [
 		category: 'community',
 		label: POLLS_DESCRIPTOR,
 		icon: ChartBarIcon,
-		component: GuildPollsTab,
 		permission: Permissions.MANAGE_GUILD,
 	},
 	{
@@ -245,7 +229,6 @@ const GUILD_SETTINGS_TABS_DESCRIPTORS: Array<GuildSettingsTabDescriptor> = [
 		category: 'integrations',
 		label: MUSIC_DESCRIPTOR,
 		icon: MusicNotesIcon,
-		component: GuildMusicTab,
 		permission: Permissions.MANAGE_GUILD,
 	},
 	{

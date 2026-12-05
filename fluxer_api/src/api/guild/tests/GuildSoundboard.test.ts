@@ -15,7 +15,16 @@ import {addMemberRole, createChannel, createGuild, createRole, setupTestGuildWit
 
 const MANAGE_EXPRESSIONS = 1n << 30n;
 
-const WAV_BYTES = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(32)]);
+// A 44-byte WAV header that declares exactly one second of audio (byte rate 8000, data size 8000),
+// which is what the test media service reads the duration from.
+const WAV_BYTES = (() => {
+	const bytes = Buffer.alloc(44);
+	bytes.write('RIFF', 0, 'ascii');
+	bytes.write('WAVE', 8, 'ascii');
+	bytes.writeUInt32LE(8000, 28);
+	bytes.writeUInt32LE(8000, 40);
+	return bytes;
+})();
 const WAV_BASE64 = WAV_BYTES.toString('base64');
 
 interface SoundboardSound {

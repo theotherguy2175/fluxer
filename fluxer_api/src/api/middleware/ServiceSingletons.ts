@@ -515,7 +515,6 @@ export const getGuildSoundboardPlayService = singleton(
 			getRateLimitService(),
 		),
 );
-export const getGatewayRequestService = singleton(() => new GatewayRequestService(getBotAuthService()));
 export const getGatewayRequestService = singleton(
 	() => new GatewayRequestService(getBotAuthService(), getGuildRepository()),
 );

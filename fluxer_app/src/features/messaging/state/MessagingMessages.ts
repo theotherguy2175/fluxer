@@ -25,7 +25,6 @@ import type {ChannelId} from '@fluxer/schema/src/branded/WireIds';
 import type {GuildMemberData} from '@fluxer/schema/src/domains/guild/GuildMemberSchemas';
 import type {Message as WireMessage} from '@fluxer/schema/src/domains/message/MessageResponseSchemas';
 import type {PollResponse} from '@fluxer/schema/src/domains/message/PollSchemas';
-import {makeAutoObservable, reaction} from 'mobx';
 import * as SnowflakeUtils from '@fluxer/snowflake/src/SnowflakeUtils';
 import {makeAutoObservable, reaction, runInAction} from 'mobx';
 

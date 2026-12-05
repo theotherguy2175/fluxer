@@ -130,11 +130,15 @@ describe('applyProtectedOverwriteBits', () => {
 describe('CONTROL_MUSIC is protected from clients that do not know it', () => {
 	const MUSIC = Permissions.CONTROL_MUSIC;
 	it('keeps the stored bit when an older client saves a role without it', () => {
-		expect(applyProtectedRolePermissions(OTHER_BIT, MUSIC | OTHER_BIT, new Set())).toBe(MUSIC | OTHER_BIT);
+		expect(applyProtectedRolePermissions(OTHER_BIT, MUSIC | OTHER_BIT, {clientFeatures: new Set()})).toBe(
+			MUSIC | OTHER_BIT,
+		);
 	});
 	it('lets a client that declares the feature turn it off', () => {
-		expect(applyProtectedRolePermissions(OTHER_BIT, MUSIC | OTHER_BIT, new Set(['control_music_permission']))).toBe(
-			OTHER_BIT,
-		);
+		expect(
+			applyProtectedRolePermissions(OTHER_BIT, MUSIC | OTHER_BIT, {
+				clientFeatures: new Set(['control_music_permission']),
+			}),
+		).toBe(OTHER_BIT);
 	});
 });

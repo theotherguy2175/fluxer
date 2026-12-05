@@ -144,6 +144,7 @@ const POLL_ENDED_DESCRIPTOR = msg({
 	message: "{username}'s poll has ended",
 	comment:
 		'Plain-text summary of a poll-result system message, used in notifications and channel previews. {username} is the poll author.',
+});
 const STARTED_A_THREAD_NAMED_DESCRIPTOR = msg({
 	message: '{username} started a thread: {threadName}',
 	comment:

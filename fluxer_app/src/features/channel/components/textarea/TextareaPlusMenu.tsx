@@ -115,16 +115,12 @@ export const TextareaPlusMenu = observer(
 			uploadActionHint = cannotUploadFilesHint;
 		}
 		const sendGiftHint = !canSendMessages ? cannotSendMessagesHint : undefined;
-		const sendVoiceMessageDisabledHint = !canSendMessages
-			? cannotSendMessagesHint
-			: !canAttachFiles
-				? cannotUploadFilesHint
-				: undefined;
-		const createPollHint = !canSendMessages
-			? cannotSendMessagesHint
-			: !canSendPolls
-				? i18n._(YOU_DO_NOT_HAVE_PERMISSION_TO_SEND_POLLS_DESCRIPTOR)
-				: undefined;
+		let createPollHint: string | undefined;
+		if (!canSendMessages) {
+			createPollHint = cannotSendMessagesHint;
+		} else if (!canSendPolls) {
+			createPollHint = i18n._(YOU_DO_NOT_HAVE_PERMISSION_TO_SEND_POLLS_DESCRIPTOR);
+		}
 		const sendVoiceMessageKeybind = Keybind.getByAction('chat_send_voice_message').combo;
 		const sendVoiceMessageKeybindHint =
 			sendVoiceMessageKeybind.key || sendVoiceMessageKeybind.code ? (

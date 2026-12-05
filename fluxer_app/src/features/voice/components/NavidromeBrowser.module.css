@@ -55,7 +55,7 @@
 	align-items: center;
 	gap: 0.5rem;
 	border-radius: 0.375rem;
-	padding-right: 0.25rem;
+	padding-inline-end: 0.25rem;
 }
 
 .row:hover {
@@ -81,7 +81,7 @@
 	border: none;
 	background: transparent;
 	color: inherit;
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 }
 

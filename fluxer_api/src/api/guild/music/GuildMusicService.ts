@@ -49,7 +49,6 @@ import {resolveLimitSafe} from '../../limits/LimitConfigUtils';
 import {createLimitMatchContext} from '../../limits/LimitMatchContextBuilder';
 import type {RequestCache} from '../../middleware/RequestCacheMiddleware';
 import {GuildMusicTrack} from '../../models/GuildMusicTrack';
-import {getCachedUserPartialResponses} from '../../user/UserCacheHelpers';
 import {requirePermission} from '../../utils/PermissionUtils';
 import type {GuildMusicPlaylist, GuildMusicRepository} from './GuildMusicRepository';
 import {createMusicStreamToken} from './subsonic/MusicStreamToken';
@@ -149,7 +148,7 @@ export class GuildMusicService {
 		requestCache: RequestCache,
 	): Promise<Map<UserID, UserPartialResponse>> {
 		const userIds = [...new Set(tracks.map((track) => track.creatorId))];
-		return getCachedUserPartialResponses({userIds, userCacheService: this.userCacheService, requestCache});
+		return this.userCacheService.getUserPartialResponses(userIds, requestCache);
 	}
 
 	async listLibrary(

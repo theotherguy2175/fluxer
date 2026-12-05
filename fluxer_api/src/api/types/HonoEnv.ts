@@ -25,10 +25,10 @@ import type {FavoriteMemeRequestService} from '@app/api/favorite_meme/FavoriteMe
 import type {FavoriteMemeService} from '@app/api/favorite_meme/FavoriteMemeService';
 import type {GatewayRequestService} from '@app/api/gateway/GatewayRequestService';
 import type {NatsGifProvider} from '@app/api/gif/NatsGifProvider';
-import type {GuildDiscoveryService} from '@app/api/guild/services/GuildDiscoveryService';
-import type {GuildService} from '@app/api/guild/services/GuildService';
 import type {GuildMusicService} from '@app/api/guild/music/GuildMusicService';
 import type {GuildMusicSessionService} from '@app/api/guild/music/GuildMusicSessionService';
+import type {GuildDiscoveryService} from '@app/api/guild/services/GuildDiscoveryService';
+import type {GuildService} from '@app/api/guild/services/GuildService';
 import type {GuildSoundboardPlayService} from '@app/api/guild/soundboard/GuildSoundboardPlayService';
 import type {GuildSoundboardService} from '@app/api/guild/soundboard/GuildSoundboardService';
 import type {GuildVisitService} from '@app/api/guild/visits/GuildVisitService';

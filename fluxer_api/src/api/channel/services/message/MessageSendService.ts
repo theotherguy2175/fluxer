@@ -17,7 +17,6 @@ import type {MessageRequest, MessageUpdateRequest} from '@app/api/channel/Messag
 import type {AttachmentUploadTraceRepository} from '@app/api/channel/repositories/message/AttachmentUploadTraceRepository';
 import type {AuthenticatedChannel} from '@app/api/channel/services/AuthenticatedChannel';
 import type {CrosspostPropagation} from '@app/api/channel/services/message/CrosspostPropagation';
-import type {MessagePollService, PreparedPoll} from '@app/api/channel/services/poll/MessagePollService';
 import {emitMessageCreated} from '@app/api/channel/services/message/MessageActivity';
 import type {MessageChannelAuthService} from '@app/api/channel/services/message/MessageChannelAuthService';
 import type {MessageEmbedAttachmentResolver} from '@app/api/channel/services/message/MessageEmbedAttachmentResolver';
@@ -42,6 +41,7 @@ import type {MessageValidationService} from '@app/api/channel/services/message/M
 import type {MessageWriteLock} from '@app/api/channel/services/message/MessageWriteLock';
 import type {ThreadMessageActivity} from '@app/api/channel/services/message/ThreadMessageActivity';
 import {isPersonalNotesChannelId} from '@app/api/channel/services/PersonalNotesChannelRepair';
+import type {MessagePollService, PreparedPoll} from '@app/api/channel/services/poll/MessagePollService';
 import {assertThreadAllowed} from '@app/api/channel/services/thread/ThreadDenials';
 import {enqueueThreadSearchSync} from '@app/api/channel/threads/ThreadJobs';
 import {SYSTEM_USER_ID} from '@app/api/constants/Core';

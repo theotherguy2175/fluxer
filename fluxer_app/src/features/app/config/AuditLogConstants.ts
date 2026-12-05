@@ -374,6 +374,8 @@ export const AUDIT_LOG_ACTIONS: ReadonlyArray<AuditLogActionDefinition> = [
 		value: AuditLogActionType.SOUNDBOARD_SOUND_DELETE,
 		label: SOUNDBOARD_SOUND_DELETED_DESCRIPTOR,
 		targetType: AUDIT_LOG_TARGET_TYPES.SOUNDBOARD_SOUND,
+	},
+	{
 		value: AuditLogActionType.STAGE_INSTANCE_CREATE,
 		label: STAGE_STARTED_DESCRIPTOR,
 		targetType: AUDIT_LOG_TARGET_TYPES.CHANNEL,

@@ -6,7 +6,10 @@ import GuildDiscoveryTab from '@app/features/guild/components/modals/guild_tabs/
 import GuildEmojiTab from '@app/features/guild/components/modals/guild_tabs/GuildEmojiTab';
 import GuildInvitesTab from '@app/features/guild/components/modals/guild_tabs/GuildInvitesTab';
 import GuildModerationTab from '@app/features/guild/components/modals/guild_tabs/GuildModerationTab';
+import GuildMusicTab from '@app/features/guild/components/modals/guild_tabs/GuildMusicTab';
+import GuildPollsTab from '@app/features/guild/components/modals/guild_tabs/GuildPollsTab';
 import GuildRolesTab from '@app/features/guild/components/modals/guild_tabs/GuildRolesTab';
+import GuildSoundboardTab from '@app/features/guild/components/modals/guild_tabs/GuildSoundboardTab';
 import GuildStickersTab from '@app/features/guild/components/modals/guild_tabs/GuildStickersTab';
 import GuildVanityURLTab from '@app/features/guild/components/modals/guild_tabs/GuildVanityURLTab';
 import GuildWebhooksTab from '@app/features/guild/components/modals/guild_tabs/GuildWebhooksTab';
@@ -25,6 +28,9 @@ const GUILD_SETTINGS_TAB_COMPONENTS: Record<GuildSettingsTabType, GuildSettingsT
 	audit_log: GuildAuditLogTab,
 	emoji: GuildEmojiTab,
 	stickers: GuildStickersTab,
+	soundboard: GuildSoundboardTab,
+	polls: GuildPollsTab,
+	music: GuildMusicTab,
 	discovery: GuildDiscoveryTab,
 	vanity_url: GuildVanityURLTab,
 	webhooks: GuildWebhooksTab,

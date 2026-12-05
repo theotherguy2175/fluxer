@@ -80,7 +80,7 @@ function createHarness(voiceUserIds: Array<string> = ['1', '2']) {
 			playlistId === 900n ? {trackIds: [T1, T2, T3]} : null,
 		),
 	};
-	const channelRepository = {findUnique: vi.fn(async () => ({guildId: GUILD}))};
+	const channelRepository = {channelData: {findUnique: vi.fn(async () => ({guildId: GUILD}))}};
 	const rateLimitService = {checkLimit: vi.fn(async () => ({allowed: true}))};
 	const {kv, store} = createKv();
 	const service = new GuildMusicSessionService(

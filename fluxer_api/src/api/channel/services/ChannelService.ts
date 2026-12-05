@@ -13,8 +13,8 @@ import {MessageInteractionService} from '@app/api/channel/services/MessageIntera
 import {MessageService} from '@app/api/channel/services/MessageService';
 import {MessagePersistenceService} from '@app/api/channel/services/message/MessagePersistenceService';
 import {UserMessageDeletionService} from '@app/api/channel/services/message/UserMessageDeletionService';
-import {type ThreadViewer, userViewerActive} from '@app/api/experiment/ChannelThreadsGate';
 import {MessagePollService} from '@app/api/channel/services/poll/MessagePollService';
+import {type ThreadViewer, userViewerActive} from '@app/api/experiment/ChannelThreadsGate';
 import type {FavoriteMemeRepository} from '@app/api/favorite_meme/FavoriteMemeRepository';
 import type {GuildAuditLogService} from '@app/api/guild/GuildAuditLogService';
 import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
@@ -159,7 +159,6 @@ export class ChannelService {
 			limitConfigService,
 			guildAuditLogService,
 			messagePersistenceService,
-			this.messages.dispatch,
 		);
 		this.messages.send.setPollService(this.polls);
 		this.interactions = new MessageInteractionService(

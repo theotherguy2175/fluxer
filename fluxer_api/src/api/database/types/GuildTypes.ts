@@ -17,6 +17,8 @@ import type {AuditLogActionType} from '@fluxer/constants/src/AuditLogActionType'
 import type {GuildSplashCardAlignmentValue} from '@fluxer/constants/src/GuildConstants';
 import type {MentionReplyPreference} from '@fluxer/constants/src/UserConstants';
 
+type Nullish<T> = T | null;
+
 export interface GuildRow {
 	guild_id: GuildID;
 	owner_id: UserID;

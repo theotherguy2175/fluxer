@@ -229,7 +229,7 @@
 	border: none;
 	background-color: transparent;
 	color: inherit;
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 }
 
@@ -270,7 +270,7 @@
 	border: none;
 	background: transparent;
 	color: inherit;
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 }
 
@@ -350,7 +350,7 @@
 	display: flex;
 	align-items: center;
 	gap: 0.125rem;
-	padding-right: 0.25rem;
+	padding-inline-end: 0.25rem;
 }
 
 .groupCheck {
@@ -377,7 +377,7 @@
 	border: none;
 	background: transparent;
 	color: var(--text-primary);
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 }
 

@@ -17757,6 +17757,9 @@
 							"feature_custom_notification_sounds",
 							"feature_early_access",
 							"feature_global_expressions",
+							"feature_guild_music",
+							"feature_guild_soundboard",
+							"feature_message_polls",
 							"feature_guild_create",
 							"feature_higher_video_quality",
 							"feature_per_guild_profiles",
@@ -17792,6 +17795,15 @@
 							"max_private_channels_per_user",
 							"max_reactions_per_message",
 							"max_relationships",
+							"max_music_track_duration_ms",
+							"max_music_tracks_per_guild",
+							"max_soundboard_sound_duration_ms",
+							"max_soundboard_sounds_per_guild",
+							"max_soundboard_plays_per_second",
+							"max_poll_answers",
+							"max_poll_question_length",
+							"max_poll_answer_length",
+							"max_poll_duration_hours",
 							"max_screen_share_bitrate",
 							"max_screen_share_frame_rate",
 							"max_screen_share_resolution",
@@ -19514,7 +19526,11 @@
 					"MESSAGE_UNPIN",
 					"STAGE_INSTANCE_CREATE",
 					"STAGE_INSTANCE_UPDATE",
-					"STAGE_INSTANCE_DELETE"
+					"STAGE_INSTANCE_DELETE",
+					"SOUNDBOARD_SOUND_CREATE",
+					"SOUNDBOARD_SOUND_UPDATE",
+					"SOUNDBOARD_SOUND_DELETE",
+					"POLL_END"
 				],
 				"x-enumDescriptions": [
 					"Guild settings were updated",
@@ -19554,11 +19570,15 @@
 					"Message was unpinned",
 					"Stage was started",
 					"Stage was updated",
-					"Stage was ended"
+					"Stage was ended",
+					"Soundboard sound was created",
+					"Soundboard sound was updated",
+					"Soundboard sound was deleted",
+					"Poll was ended early"
 				],
 				"enum": [
 					1, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 40, 41, 42, 50, 51, 52, 60, 61, 62,
-					90, 91, 92, 72, 73, 74, 75, 83, 84, 85
+					90, 91, 92, 72, 73, 74, 75, 83, 84, 85, 130, 131, 132, 133
 				]
 			},
 			"Int32Type": {"type": "integer", "minimum": 0, "maximum": 2147483647, "format": "int32"},
@@ -22550,6 +22570,11 @@
 						"required": ["participants"],
 						"additionalProperties": false
 					},
+					"poll": {
+						"description": "The poll attached to this message, if any",
+						"nullable": true,
+						"allOf": [{"$ref": "#/components/schemas/PollResponse"}]
+					},
 					"thread": {
 						"description": "The thread started from this message, when the viewer can see threads",
 						"allOf": [{"$ref": "#/components/schemas/ThreadChannelResponse"}]
@@ -22699,6 +22724,11 @@
 								},
 								"required": ["participants"],
 								"additionalProperties": false
+							},
+							"poll": {
+								"description": "The poll attached to this message, if any",
+								"nullable": true,
+								"allOf": [{"$ref": "#/components/schemas/PollResponse"}]
 							},
 							"thread": {
 								"description": "The thread started from this message, when the viewer can see threads",
@@ -23328,6 +23358,37 @@
 				"required": ["id", "type"],
 				"additionalProperties": false
 			},
+			"PollResponse": {
+				"type": "object",
+				"properties": {
+					"question": {
+						"type": "object",
+						"properties": {"text": {"type": "string"}},
+						"required": ["text"],
+						"additionalProperties": false
+					},
+					"answers": {"type": "array", "items": {"$ref": "#/components/schemas/PollAnswerResponse"}},
+					"expires_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+					},
+					"allow_multiselect": {"type": "boolean"},
+					"allow_vote_change": {"type": "boolean"},
+					"layout_type": {"type": "number", "enum": [1]},
+					"results": {"$ref": "#/components/schemas/PollResultsResponse"}
+				},
+				"required": [
+					"question",
+					"answers",
+					"expires_at",
+					"allow_multiselect",
+					"allow_vote_change",
+					"layout_type",
+					"results"
+				],
+				"additionalProperties": false
+			},
 			"MessageSnapshotResponse": {
 				"type": "object",
 				"properties": {
@@ -23565,6 +23626,7 @@
 						"description": "This message will not trigger push or desktop notifications"
 					},
 					{"name": "VOICE_MESSAGE", "value": "8192", "description": "This message is a voice message"},
+					{"name": "HAS_POLL", "value": "16384", "description": "This message carries a poll"},
 					{
 						"name": "STAGE_ENDED_AUTOMATICALLY",
 						"value": "16777216",
@@ -23575,7 +23637,7 @@
 			"MessageType": {
 				"description": "The type of message",
 				"type": "integer",
-				"enum": [0, 1, 2, 3, 4, 5, 6, 7, 12, 18, 19, 21, 27, 28, 29, 30, 31],
+				"enum": [0, 1, 2, 3, 4, 5, 6, 7, 12, 18, 19, 46, 21, 27, 28, 29, 30, 31],
 				"format": "int32",
 				"x-enumNames": [
 					"DEFAULT",
@@ -23589,6 +23651,7 @@
 					"CHANNEL_FOLLOW_ADD",
 					"THREAD_CREATED",
 					"REPLY",
+					"POLL_RESULT",
 					"THREAD_STARTER_MESSAGE",
 					"STAGE_START",
 					"STAGE_END",
@@ -23608,6 +23671,7 @@
 					"System message posted when a channel starts following an announcement channel",
 					"A system message indicating a thread was created",
 					"A reply message",
+					"A system message announcing the result of a poll that ended",
 					"The first message of a thread, pointing at its source",
 					"A stage started, with the topic as content",
 					"A stage ended, with the topic as content",
@@ -23662,6 +23726,57 @@
 					},
 					{"name": "IS_ANIMATED", "value": "32", "description": "Attachment is animated"}
 				]
+			},
+			"PollResultsResponse": {
+				"type": "object",
+				"properties": {
+					"is_finalized": {"type": "boolean", "description": "True once the poll has ended and counts are final"},
+					"answer_counts": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"description": "The answer_id this count belongs to",
+									"allOf": [{"$ref": "#/components/schemas/Int32Type"}]
+								},
+								"count": {"$ref": "#/components/schemas/Int32Type"},
+								"me_voted": {"type": "boolean"}
+							},
+							"required": ["id", "count", "me_voted"],
+							"additionalProperties": false
+						}
+					},
+					"total_voters": {
+						"description": "Distinct members who voted",
+						"allOf": [{"$ref": "#/components/schemas/Int32Type"}]
+					}
+				},
+				"required": ["is_finalized", "answer_counts", "total_voters"],
+				"additionalProperties": false
+			},
+			"PollAnswerResponse": {
+				"type": "object",
+				"properties": {
+					"answer_id": {
+						"description": "Position-based ID, stable for the life of the poll",
+						"allOf": [{"$ref": "#/components/schemas/Int32Type"}]
+					},
+					"text": {"type": "string"},
+					"emoji": {
+						"nullable": true,
+						"type": "object",
+						"properties": {
+							"id": {"nullable": true, "allOf": [{"$ref": "#/components/schemas/SnowflakeStringType"}]},
+							"name": {"nullable": true, "type": "string"},
+							"animated": {"type": "boolean"}
+						},
+						"required": ["id", "name"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["answer_id", "text", "emoji"],
+				"additionalProperties": false
 			},
 			"DefaultReactionEmojiResponse": {
 				"type": "object",
@@ -23849,7 +23964,13 @@
 						"description": "Allows using stickers from other guilds"
 					},
 					{"name": "MODERATE_MEMBERS", "value": "1099511627776", "description": "Allows timing out users"},
+					{
+						"name": "USE_SOUNDBOARD",
+						"value": "4398046511104",
+						"description": "Allows playing soundboard sounds in a voice channel"
+					},
 					{"name": "CREATE_EXPRESSIONS", "value": "8796093022208", "description": "Allows creating guild expressions"},
+					{"name": "SEND_POLLS", "value": "562949953421312", "description": "Allows creating polls in text channels"},
 					{"name": "PIN_MESSAGES", "value": "2251799813685248", "description": "Allows pinning messages"},
 					{"name": "BYPASS_SLOWMODE", "value": "4503599627370496", "description": "Allows bypassing slowmode"},
 					{"name": "UPDATE_RTC_REGION", "value": "9007199254740992", "description": "Allows updating the voice region"},
@@ -23857,6 +23978,11 @@
 						"name": "VIEW_CHANNEL_MEMBERS",
 						"value": "18014398509481984",
 						"description": "Allows viewing the member list in a channel"
+					},
+					{
+						"name": "CONTROL_MUSIC",
+						"value": "36028797018963968",
+						"description": "Allows starting, pausing and skipping shared music in a voice channel"
 					}
 				]
 			},
@@ -24657,7 +24783,7 @@
 				"type": "integer",
 				"enum": [
 					1, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 40, 41, 42, 50, 51, 52, 60, 61, 62,
-					90, 91, 92, 72, 73, 74, 75, 83, 84, 85, 110, 111, 112
+					90, 91, 92, 72, 73, 74, 75, 83, 84, 85, 130, 131, 132, 133, 110, 111, 112
 				],
 				"format": "int32",
 				"x-enumNames": [
@@ -24699,6 +24825,10 @@
 					"STAGE_INSTANCE_CREATE",
 					"STAGE_INSTANCE_UPDATE",
 					"STAGE_INSTANCE_DELETE",
+					"SOUNDBOARD_SOUND_CREATE",
+					"SOUNDBOARD_SOUND_UPDATE",
+					"SOUNDBOARD_SOUND_DELETE",
+					"POLL_END",
 					"THREAD_CREATE",
 					"THREAD_UPDATE",
 					"THREAD_DELETE"
@@ -24742,6 +24872,10 @@
 					"Stage was started",
 					"Stage was updated",
 					"Stage was ended",
+					"Soundboard sound was created",
+					"Soundboard sound was updated",
+					"Soundboard sound was deleted",
+					"Poll was ended early",
 					"Thread was created",
 					"Thread was updated",
 					"Thread was deleted"
