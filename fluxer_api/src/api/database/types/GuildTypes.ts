@@ -5,6 +5,8 @@ import type {
 	EmojiID,
 	GuildID,
 	InviteCode,
+	MusicPlaylistID,
+	MusicTrackID,
 	RoleID,
 	SoundboardSoundID,
 	StickerID,
@@ -327,6 +329,27 @@ export const GUILD_SOUNDBOARD_SOUND_COLUMNS = [
 	'version',
 ] as const satisfies ReadonlyArray<keyof GuildSoundboardSoundRow>;
 
+export interface GuildMusicSettingsRow {
+	guild_id: GuildID;
+	navidrome_enabled: Nullish<boolean>;
+	navidrome_add_permission: Nullish<string>;
+	navidrome_url: Nullish<string>;
+	navidrome_username: Nullish<string>;
+	// AES-256-GCM blob; see NavidromeCredentials.ts. Never sent to clients.
+	navidrome_password: Nullish<string>;
+	version: number;
+}
+
+export const GUILD_MUSIC_SETTINGS_COLUMNS = [
+	'guild_id',
+	'navidrome_enabled',
+	'navidrome_add_permission',
+	'navidrome_url',
+	'navidrome_username',
+	'navidrome_password',
+	'version',
+] as const satisfies ReadonlyArray<keyof GuildMusicSettingsRow>;
+
 export interface GuildSoundboardSettingsRow {
 	guild_id: GuildID;
 	max_duration_ms: number;
@@ -367,3 +390,57 @@ export interface GuildMemberByUserIdRow {
 export const GUILD_MEMBER_BY_USER_ID_COLUMNS = ['user_id', 'guild_id'] as const satisfies ReadonlyArray<
 	keyof GuildMemberByUserIdRow
 >;
+
+export interface GuildMusicTrackRow {
+	guild_id: GuildID;
+	track_id: MusicTrackID;
+	name: string;
+	artist: Nullish<string>;
+	creator_id: UserID;
+	hash: string;
+	extension: string;
+	content_type: string;
+	duration_ms: number;
+	size_bytes: number;
+	source: string;
+	source_ref: Nullish<string>;
+	created_at: Date;
+	version: number;
+}
+
+export const GUILD_MUSIC_TRACK_COLUMNS = [
+	'guild_id',
+	'track_id',
+	'name',
+	'artist',
+	'creator_id',
+	'hash',
+	'extension',
+	'content_type',
+	'duration_ms',
+	'size_bytes',
+	'source',
+	'source_ref',
+	'created_at',
+	'version',
+] as const satisfies ReadonlyArray<keyof GuildMusicTrackRow>;
+
+export interface GuildMusicPlaylistRow {
+	guild_id: GuildID;
+	playlist_id: MusicPlaylistID;
+	name: string;
+	track_ids: string;
+	creator_id: UserID;
+	created_at: Date;
+	version: number;
+}
+
+export const GUILD_MUSIC_PLAYLIST_COLUMNS = [
+	'guild_id',
+	'playlist_id',
+	'name',
+	'track_ids',
+	'creator_id',
+	'created_at',
+	'version',
+] as const satisfies ReadonlyArray<keyof GuildMusicPlaylistRow>;

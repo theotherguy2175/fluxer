@@ -153,6 +153,29 @@ pub(in crate::server) fn parse_soundboard_sound_path(path: &str) -> Option<Strin
     Some(format!("soundboard-sounds/{guild_id}/{filename}"))
 }
 
+pub(in crate::server) fn parse_music_track_path(path: &str) -> Option<String> {
+    let mut parts = canonical_public_path(path)?.split('/');
+    if parts.next()? != "music-tracks" {
+        return None;
+    }
+    let guild_id = parts.next()?;
+    let filename = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    if guild_id.is_empty() || !guild_id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (hash, ext) = filename.split_once('.')?;
+    if hash.is_empty() || !hash.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    if !matches!(ext, "mp3" | "ogg" | "m4a" | "wav" | "flac") {
+        return None;
+    }
+    Some(format!("music-tracks/{guild_id}/{filename}"))
+}
+
 struct ParsedAssetFilename<'a> {
     hash: &'a str,
     ext: AssetExtension,
@@ -289,6 +312,37 @@ mod tests {
                 Some(format!("soundboard-sounds/42/abc123.{ext}"))
             );
         }
+    }
+
+    #[test]
+    fn music_track_path_parses_valid_keys() {
+        assert_eq!(
+            parse_music_track_path("/music-tracks/1130650140672000000/eb417d05ad2e14c4.mp3"),
+            Some("music-tracks/1130650140672000000/eb417d05ad2e14c4.mp3".to_owned())
+        );
+        for ext in ["mp3", "ogg", "m4a", "wav", "flac"] {
+            assert_eq!(
+                parse_music_track_path(&format!("/music-tracks/42/abc123.{ext}")),
+                Some(format!("music-tracks/42/abc123.{ext}"))
+            );
+        }
+    }
+
+    #[test]
+    fn music_track_path_rejects_invalid_keys() {
+        assert_eq!(parse_music_track_path("/music-tracks/42/abc.exe"), None);
+        assert_eq!(parse_music_track_path("/music-tracks/abc/abc.mp3"), None);
+        assert_eq!(parse_music_track_path("/music-tracks/42/abc.mp3/x"), None);
+        assert_eq!(
+            parse_music_track_path("/music-tracks/42/../secret.mp3"),
+            None
+        );
+        assert_eq!(parse_music_track_path("/music-tracks/42"), None);
+        assert_eq!(parse_music_track_path("/music-tracks//abc.mp3"), None);
+        assert_eq!(
+            parse_music_track_path("/soundboard-sounds/42/abc.mp3"),
+            None
+        );
     }
 
     #[test]

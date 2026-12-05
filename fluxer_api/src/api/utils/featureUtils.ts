@@ -7,7 +7,10 @@ export const CLIENT_FEATURES_HEADER = Headers.X_FLUXER_FEATURES;
 const PERMISSION_BIT_CLIENT_FEATURES: ReadonlyArray<{
 	bit: bigint;
 	feature: string;
-}> = [{bit: Permissions.VIEW_CHANNEL_MEMBERS, feature: 'view_channel_members_permission'}];
+}> = [
+	{bit: Permissions.VIEW_CHANNEL_MEMBERS, feature: 'view_channel_members_permission'},
+	{bit: Permissions.CONTROL_MUSIC, feature: 'control_music_permission'},
+];
 
 export function applyProtectedRolePermissions(
 	requested: bigint,

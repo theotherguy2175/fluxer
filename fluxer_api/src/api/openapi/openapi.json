@@ -9044,6 +9044,1129 @@
 				]
 			}
 		},
+		"/guilds/{guild_id}/music": {
+			"get": {
+				"operationId": "list_guild_music",
+				"summary": "List guild music library",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicLibraryResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Returns the music tracks and playlists of the guild, plus the effective upload limits.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/music-playlists": {
+			"post": {
+				"operationId": "create_guild_music_playlist",
+				"summary": "Create a guild music playlist",
+				"tags": ["Guilds"],
+				"responses": {
+					"201": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicPlaylistResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Creates an ordered playlist of tracks from the guild music library.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicPlaylistCreateRequest"}}}
+				}
+			}
+		},
+		"/guilds/{guild_id}/music-playlists/{playlist_id}": {
+			"patch": {
+				"operationId": "update_guild_music_playlist",
+				"summary": "Update a guild music playlist",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicPlaylistResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Renames a playlist and/or replaces its ordered track list.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					},
+					{
+						"name": "playlist_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the music playlist", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the music playlist"
+					}
+				],
+				"requestBody": {
+					"required": false,
+					"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicPlaylistUpdateRequest"}}}
+				}
+			},
+			"delete": {
+				"operationId": "delete_guild_music_playlist",
+				"summary": "Delete a guild music playlist",
+				"tags": ["Guilds"],
+				"responses": {
+					"204": {"description": "No Content"},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Removes a playlist. The tracks stay in the library.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					},
+					{
+						"name": "playlist_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the music playlist", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the music playlist"
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/music-settings": {
+			"get": {
+				"operationId": "get_guild_music_settings",
+				"summary": "Get guild music settings",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicSettingsResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Returns the music source settings of the guild. Requires the Manage Guild permission.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					}
+				]
+			},
+			"patch": {
+				"operationId": "update_guild_music_settings",
+				"summary": "Update guild music settings",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicSettingsResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Turns the Navidrome music source on or off for the guild and chooses who may add songs from it. Requires the Manage Guild permission.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					}
+				],
+				"requestBody": {
+					"required": false,
+					"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicSettingsUpdateRequest"}}}
+				}
+			}
+		},
+		"/guilds/{guild_id}/music-settings/navidrome/test": {
+			"post": {
+				"operationId": "test_guild_music_navidrome",
+				"summary": "Test a Navidrome connection",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/NavidromeTestResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Checks a Navidrome address and login without saving them. The server address must be reachable from the instance and, unless the instance admin allowed it, public. Requires the Manage Guild permission.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {"application/json": {"schema": {"$ref": "#/components/schemas/NavidromeTestRequest"}}}
+				}
+			}
+		},
+		"/guilds/{guild_id}/music-tracks": {
+			"post": {
+				"operationId": "upload_guild_music_track",
+				"summary": "Upload a guild music track",
+				"tags": ["Guilds"],
+				"responses": {
+					"201": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicTrackResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Uploads a song to the guild music library. Validates format, duration, and size server-side. Requires the Create Expressions permission.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicTrackUploadRequest"}}}
+				}
+			}
+		},
+		"/guilds/{guild_id}/music-tracks/navidrome": {
+			"post": {
+				"operationId": "add_guild_music_navidrome_tracks",
+				"summary": "Add Navidrome songs to the guild library",
+				"tags": ["Guilds"],
+				"responses": {
+					"201": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/SubsonicAddTracksResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Adds songs from Navidrome to the guild music library by reference. Requires the Create Expressions permission.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {"application/json": {"schema": {"$ref": "#/components/schemas/SubsonicAddTracksRequest"}}}
+				}
+			}
+		},
+		"/guilds/{guild_id}/music-tracks/{track_id}": {
+			"patch": {
+				"operationId": "update_guild_music_track",
+				"summary": "Update a guild music track",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicTrackResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Updates the title and/or artist of a track in the guild music library.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					},
+					{
+						"name": "track_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the music track", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the music track"
+					}
+				],
+				"requestBody": {
+					"required": false,
+					"content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuildMusicTrackUpdateRequest"}}}
+				}
+			},
+			"delete": {
+				"operationId": "delete_guild_music_track",
+				"summary": "Delete a guild music track",
+				"tags": ["Guilds"],
+				"responses": {
+					"204": {"description": "No Content"},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Removes a track from the guild music library and from every playlist that contains it.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					},
+					{
+						"name": "track_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the music track", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the music track"
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/music/navidrome": {
+			"get": {
+				"operationId": "get_guild_music_navidrome_status",
+				"summary": "Check whether Navidrome is available for the guild",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/SubsonicStatusResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Reports whether the Navidrome music source is enabled for this guild.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/music/navidrome/albums": {
+			"get": {
+				"operationId": "list_guild_music_navidrome_albums",
+				"summary": "List Navidrome albums",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/SubsonicAlbumListResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Lists albums in the connected Navidrome library, alphabetically.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					},
+					{
+						"name": "offset",
+						"in": "query",
+						"required": false,
+						"schema": {"default": 0, "type": "integer", "minimum": 0, "maximum": 100000}
+					},
+					{
+						"name": "size",
+						"in": "query",
+						"required": false,
+						"schema": {"default": 30, "type": "integer", "minimum": 1, "maximum": 60}
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/music/navidrome/albums/{item_id}": {
+			"get": {
+				"operationId": "get_guild_music_navidrome_album",
+				"summary": "Get a Navidrome album",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/SubsonicAlbumDetailResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Returns an album and its songs from the connected Navidrome library.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					},
+					{
+						"name": "item_id",
+						"in": "path",
+						"required": true,
+						"schema": {"type": "string", "minLength": 1, "maxLength": 64}
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/music/navidrome/playlists": {
+			"get": {
+				"operationId": "list_guild_music_navidrome_playlists",
+				"summary": "List Navidrome playlists",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/SubsonicPlaylistListResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Lists the playlists visible to the connected Navidrome account.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/music/navidrome/playlists/{item_id}": {
+			"get": {
+				"operationId": "get_guild_music_navidrome_playlist",
+				"summary": "Get a Navidrome playlist",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/SubsonicPlaylistDetailResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Returns a playlist and its songs from the connected Navidrome library.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					},
+					{
+						"name": "item_id",
+						"in": "path",
+						"required": true,
+						"schema": {"type": "string", "minLength": 1, "maxLength": 64}
+					}
+				]
+			}
+		},
+		"/guilds/{guild_id}/music/navidrome/search": {
+			"get": {
+				"operationId": "search_guild_music_navidrome",
+				"summary": "Search Navidrome",
+				"tags": ["Guilds"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/SubsonicSearchResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Searches albums and songs in the connected Navidrome library.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"parameters": [
+					{
+						"name": "guild_id",
+						"in": "path",
+						"required": true,
+						"schema": {"description": "The ID of the guild", "$ref": "#/components/schemas/SnowflakeType"},
+						"description": "The ID of the guild"
+					},
+					{"name": "q", "in": "query", "required": true, "schema": {"type": "string"}}
+				]
+			}
+		},
 		"/guilds/{guild_id}/poll-settings": {
 			"get": {
 				"operationId": "get_guild_poll_settings",
@@ -28819,7 +29942,7 @@
 					"hash": {"type": "string"},
 					"extension": {"type": "string", "enum": ["mp3", "ogg", "m4a", "wav"]},
 					"content_type": {"type": "string"},
-					"duration_ms": {"type": "integer", "minimum": 0},
+					"duration_ms": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
 					"size_bytes": {"type": "integer", "minimum": 0, "maximum": 5242880},
 					"creator_id": {"$ref": "#/components/schemas/SnowflakeStringType"},
 					"user": {
@@ -28897,7 +30020,7 @@
 			"GuildSoundboardSettingsUpdateRequest": {
 				"type": "object",
 				"properties": {
-					"max_duration_ms": {"type": "integer", "minimum": 100},
+					"max_duration_ms": {"type": "integer", "minimum": 100, "maximum": 9007199254740991},
 					"max_sounds": {"type": "integer", "minimum": 1, "maximum": 200},
 					"restart_on_repeat": {"type": "boolean"}
 				},
@@ -29052,6 +30175,269 @@
 					"max_duration_hours_ceiling",
 					"instance_enabled"
 				],
+				"additionalProperties": false
+			},
+			"SubsonicSearchResponse": {
+				"type": "object",
+				"properties": {
+					"albums": {"type": "array", "items": {"$ref": "#/components/schemas/SubsonicAlbumResponse"}},
+					"songs": {"type": "array", "items": {"$ref": "#/components/schemas/SubsonicSongResponse"}}
+				},
+				"required": ["albums", "songs"],
+				"additionalProperties": false
+			},
+			"SubsonicPlaylistDetailResponse": {
+				"type": "object",
+				"properties": {
+					"playlist": {"$ref": "#/components/schemas/SubsonicPlaylistResponse"},
+					"songs": {"type": "array", "items": {"$ref": "#/components/schemas/SubsonicSongResponse"}}
+				},
+				"required": ["playlist", "songs"],
+				"additionalProperties": false
+			},
+			"SubsonicPlaylistListResponse": {
+				"type": "object",
+				"properties": {
+					"playlists": {"type": "array", "items": {"$ref": "#/components/schemas/SubsonicPlaylistResponse"}}
+				},
+				"required": ["playlists"],
+				"additionalProperties": false
+			},
+			"SubsonicAlbumDetailResponse": {
+				"type": "object",
+				"properties": {
+					"album": {"$ref": "#/components/schemas/SubsonicAlbumResponse"},
+					"songs": {"type": "array", "items": {"$ref": "#/components/schemas/SubsonicSongResponse"}}
+				},
+				"required": ["album", "songs"],
+				"additionalProperties": false
+			},
+			"SubsonicAlbumListResponse": {
+				"type": "object",
+				"properties": {"albums": {"type": "array", "items": {"$ref": "#/components/schemas/SubsonicAlbumResponse"}}},
+				"required": ["albums"],
+				"additionalProperties": false
+			},
+			"SubsonicStatusResponse": {
+				"type": "object",
+				"properties": {
+					"enabled": {"type": "boolean", "description": "Whether Navidrome can be used from this guild"},
+					"add_permission": {
+						"type": "string",
+						"enum": ["manage_guild", "manage_expressions", "create_expressions"],
+						"description": "Permission needed to add songs from Navidrome"
+					}
+				},
+				"required": ["enabled", "add_permission"],
+				"additionalProperties": false
+			},
+			"GuildMusicTrackUpdateRequest": {
+				"type": "object",
+				"properties": {"name": {"type": "string"}, "artist": {"type": ["string", "null"]}}
+			},
+			"GuildMusicTrackResponse": {
+				"type": "object",
+				"properties": {
+					"id": {"$ref": "#/components/schemas/SnowflakeStringType"},
+					"name": {"type": "string"},
+					"artist": {"type": ["string", "null"]},
+					"hash": {"type": "string"},
+					"extension": {"type": "string", "enum": ["mp3", "ogg", "m4a", "wav", "flac"]},
+					"content_type": {"type": "string"},
+					"duration_ms": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+					"size_bytes": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+					"source": {"type": "string"},
+					"creator_id": {"$ref": "#/components/schemas/SnowflakeStringType"},
+					"user": {
+						"anyOf": [{"$ref": "#/components/schemas/UserPartialResponse"}, {"type": "null"}],
+						"description": "The user who uploaded this track, when resolved"
+					},
+					"url": {"type": "string", "format": "uri"},
+					"cover_url": {
+						"description": "Cover art, when the source provides it",
+						"anyOf": [{"type": "string", "format": "uri"}, {"type": "null"}]
+					},
+					"created_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+					}
+				},
+				"required": [
+					"id",
+					"name",
+					"artist",
+					"hash",
+					"extension",
+					"content_type",
+					"duration_ms",
+					"size_bytes",
+					"source",
+					"creator_id",
+					"user",
+					"url",
+					"created_at"
+				],
+				"additionalProperties": false
+			},
+			"SubsonicAddTracksRequest": {
+				"type": "object",
+				"properties": {
+					"song_ids": {
+						"minItems": 1,
+						"maxItems": 100,
+						"type": "array",
+						"items": {"type": "string", "minLength": 1, "maxLength": 64},
+						"description": "Navidrome song IDs to add by reference"
+					}
+				},
+				"required": ["song_ids"]
+			},
+			"SubsonicAddTracksResponse": {
+				"type": "object",
+				"properties": {
+					"tracks": {"type": "array", "items": {"$ref": "#/components/schemas/GuildMusicTrackResponse"}},
+					"skipped": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {"song_id": {"type": "string"}, "reason": {"type": "string"}},
+							"required": ["song_id", "reason"],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["tracks", "skipped"],
+				"additionalProperties": false
+			},
+			"GuildMusicTrackUploadRequest": {
+				"type": "object",
+				"properties": {
+					"name": {"description": "Display title of the track", "type": "string"},
+					"artist": {"description": "Artist name", "type": ["string", "null"]},
+					"audio": {"description": "Base64-encoded audio bytes", "$ref": "#/components/schemas/Base64ImageType"}
+				},
+				"required": ["name", "audio"]
+			},
+			"NavidromeTestRequest": {
+				"type": "object",
+				"properties": {
+					"url": {"type": "string", "minLength": 1, "maxLength": 2048},
+					"username": {"type": "string", "minLength": 1, "maxLength": 128},
+					"password": {
+						"description": "Omit to test with the stored password for the same server.",
+						"anyOf": [{"type": "string", "maxLength": 256}, {"type": "null"}]
+					}
+				},
+				"required": ["url", "username"]
+			},
+			"NavidromeTestResponse": {
+				"type": "object",
+				"properties": {
+					"ok": {"type": "boolean"},
+					"server": {"description": "Server software and version, when the test succeeded", "type": ["string", "null"]},
+					"error": {
+						"anyOf": [
+							{"type": "string", "enum": ["invalid_url", "blocked", "unreachable", "auth_failed", "no_password"]},
+							{"type": "null"}
+						]
+					}
+				},
+				"required": ["ok", "server", "error"],
+				"additionalProperties": false
+			},
+			"GuildMusicSettingsUpdateRequest": {
+				"type": "object",
+				"properties": {
+					"navidrome_enabled": {"type": "boolean"},
+					"navidrome_add_permission": {
+						"type": "string",
+						"enum": ["manage_guild", "manage_expressions", "create_expressions"]
+					},
+					"navidrome_url": {
+						"description": "Server address. Clearing it disconnects and forgets the login.",
+						"anyOf": [{"type": "string", "maxLength": 2048}, {"type": "null"}]
+					},
+					"navidrome_username": {"anyOf": [{"type": "string", "maxLength": 128}, {"type": "null"}]},
+					"navidrome_password": {
+						"description": "Write-only. Omit to keep the stored password; changing the server address requires sending it again.",
+						"anyOf": [{"type": "string", "maxLength": 256}, {"type": "null"}]
+					}
+				}
+			},
+			"GuildMusicSettingsResponse": {
+				"type": "object",
+				"properties": {
+					"navidrome_enabled": {"type": "boolean"},
+					"navidrome_add_permission": {
+						"type": "string",
+						"enum": ["manage_guild", "manage_expressions", "create_expressions"]
+					},
+					"navidrome_url": {
+						"description": "The Navidrome server this community connected, if any",
+						"type": ["string", "null"]
+					},
+					"navidrome_username": {"type": ["string", "null"]},
+					"navidrome_password_set": {
+						"type": "boolean",
+						"description": "Whether a password is stored. The password itself is never returned."
+					}
+				},
+				"required": [
+					"navidrome_enabled",
+					"navidrome_add_permission",
+					"navidrome_url",
+					"navidrome_username",
+					"navidrome_password_set"
+				],
+				"additionalProperties": false
+			},
+			"GuildMusicPlaylistUpdateRequest": {
+				"type": "object",
+				"properties": {
+					"name": {"type": "string"},
+					"track_ids": {"maxItems": 500, "type": "array", "items": {"$ref": "#/components/schemas/SnowflakeType"}}
+				}
+			},
+			"GuildMusicPlaylistResponse": {
+				"type": "object",
+				"properties": {
+					"id": {"$ref": "#/components/schemas/SnowflakeStringType"},
+					"name": {"type": "string"},
+					"track_ids": {"type": "array", "items": {"$ref": "#/components/schemas/SnowflakeStringType"}},
+					"creator_id": {"$ref": "#/components/schemas/SnowflakeStringType"},
+					"created_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+					}
+				},
+				"required": ["id", "name", "track_ids", "creator_id", "created_at"],
+				"additionalProperties": false
+			},
+			"GuildMusicPlaylistCreateRequest": {
+				"type": "object",
+				"properties": {
+					"name": {"description": "Playlist name", "type": "string"},
+					"track_ids": {
+						"description": "Ordered track IDs",
+						"maxItems": 500,
+						"type": "array",
+						"items": {"$ref": "#/components/schemas/SnowflakeType"}
+					}
+				},
+				"required": ["name"]
+			},
+			"GuildMusicLibraryResponse": {
+				"type": "object",
+				"properties": {
+					"tracks": {"type": "array", "items": {"$ref": "#/components/schemas/GuildMusicTrackResponse"}},
+					"playlists": {"type": "array", "items": {"$ref": "#/components/schemas/GuildMusicPlaylistResponse"}},
+					"max_tracks": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+					"max_track_duration_ms": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+					"max_track_bytes": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}
+				},
+				"required": ["tracks", "playlists", "max_tracks", "max_track_duration_ms", "max_track_bytes"],
 				"additionalProperties": false
 			},
 			"GuildMemberUpdateRequest": {
@@ -35190,6 +36576,45 @@
 					{"name": "BANNER_UNSET", "value": "2", "description": "Guild member banner is unset"}
 				]
 			},
+			"SubsonicAlbumResponse": {
+				"type": "object",
+				"properties": {
+					"id": {"type": "string"},
+					"name": {"type": "string"},
+					"artist": {"type": ["string", "null"]},
+					"year": {
+						"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}]
+					},
+					"song_count": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+					"cover_url": {"anyOf": [{"type": "string", "format": "uri"}, {"type": "null"}]}
+				},
+				"required": ["id", "name", "artist", "year", "song_count", "cover_url"],
+				"additionalProperties": false
+			},
+			"SubsonicSongResponse": {
+				"type": "object",
+				"properties": {
+					"id": {"type": "string"},
+					"title": {"type": "string"},
+					"artist": {"type": ["string", "null"]},
+					"album": {"type": ["string", "null"]},
+					"duration_ms": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+					"cover_url": {"anyOf": [{"type": "string", "format": "uri"}, {"type": "null"}]}
+				},
+				"required": ["id", "title", "artist", "album", "duration_ms", "cover_url"],
+				"additionalProperties": false
+			},
+			"SubsonicPlaylistResponse": {
+				"type": "object",
+				"properties": {
+					"id": {"type": "string"},
+					"name": {"type": "string"},
+					"song_count": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+					"cover_url": {"anyOf": [{"type": "string", "format": "uri"}, {"type": "null"}]}
+				},
+				"required": ["id", "name", "song_count", "cover_url"],
+				"additionalProperties": false
+			},
 			"Permissions": {
 				"type": "string",
 				"pattern": "^\\d+$",
@@ -35262,6 +36687,11 @@
 						"name": "VIEW_CHANNEL_MEMBERS",
 						"value": "18014398509481984",
 						"description": "Allows viewing the member list in a channel"
+					},
+					{
+						"name": "CONTROL_MUSIC",
+						"value": "36028797018963968",
+						"description": "Allows starting, pausing and skipping shared music in a voice channel"
 					}
 				]
 			},
