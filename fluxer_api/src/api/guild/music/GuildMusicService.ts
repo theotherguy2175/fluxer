@@ -3,15 +3,15 @@
 import crypto from 'node:crypto';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {
+	isMusicSubsonicSource,
 	MUSIC_ARTIST_MAX_LENGTH,
 	MUSIC_DEFAULT_MAX_DURATION_MS,
 	MUSIC_DEFAULT_MAX_TRACKS,
 	MUSIC_MAX_BYTES,
-	MUSIC_MAX_QUEUE_LENGTH,
 	MUSIC_MAX_PLAYLISTS,
+	MUSIC_MAX_QUEUE_LENGTH,
 	MUSIC_MIN_DURATION_MS,
 	MUSIC_NAME_MAX_LENGTH,
-	isMusicSubsonicSource,
 	MUSIC_NAVIDROME_RANDOM_SAMPLE,
 	MUSIC_SOURCE_SUBSONIC,
 	MUSIC_SOURCE_SUBSONIC_STREAM,
@@ -21,9 +21,9 @@ import {
 	type MusicNavidromeAddPermission,
 	type MusicSourceType,
 	type MusicTrackExtension,
-	normalizeNavidromeAddPermission,
 	musicTrackExtensionFromFormat,
 	musicTrackExtensionFromMime,
+	normalizeNavidromeAddPermission,
 } from '@fluxer/constants/src/MusicConstants';
 import {ValidationErrorCodes} from '@fluxer/constants/src/ValidationErrorCodes';
 import {FeatureTemporarilyDisabledError} from '@fluxer/errors/src/domains/core/FeatureTemporarilyDisabledError';
@@ -52,10 +52,10 @@ import {GuildMusicTrack} from '../../models/GuildMusicTrack';
 import {getCachedUserPartialResponses} from '../../user/UserCacheHelpers';
 import {requirePermission} from '../../utils/PermissionUtils';
 import type {GuildMusicPlaylist, GuildMusicRepository} from './GuildMusicRepository';
-import {SubsonicAuthError, SubsonicClient, type SubsonicSong} from './subsonic/SubsonicClient';
 import {createMusicStreamToken} from './subsonic/MusicStreamToken';
 import {decryptNavidromePassword, encryptNavidromePassword} from './subsonic/NavidromeCredentials';
 import {checkNavidromeUrl, normalizeNavidromeUrl} from './subsonic/NavidromeNetwork';
+import {SubsonicAuthError, SubsonicClient, type SubsonicSong} from './subsonic/SubsonicClient';
 
 // Queue-only Navidrome rows older than this are removed. A session lives at most 12 h per activity.
 const QUEUE_ROW_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;

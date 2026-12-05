@@ -6,12 +6,12 @@ import GuildDiscoveryTab from '@app/features/guild/components/modals/guild_tabs/
 import GuildEmojiTab from '@app/features/guild/components/modals/guild_tabs/GuildEmojiTab';
 import GuildInvitesTab from '@app/features/guild/components/modals/guild_tabs/GuildInvitesTab';
 import GuildModerationTab from '@app/features/guild/components/modals/guild_tabs/GuildModerationTab';
+import GuildMusicTab from '@app/features/guild/components/modals/guild_tabs/GuildMusicTab';
 import GuildPollsTab from '@app/features/guild/components/modals/guild_tabs/GuildPollsTab';
 import GuildRolesTab from '@app/features/guild/components/modals/guild_tabs/GuildRolesTab';
 import GuildSoundboardTab from '@app/features/guild/components/modals/guild_tabs/GuildSoundboardTab';
 import GuildStickersTab from '@app/features/guild/components/modals/guild_tabs/GuildStickersTab';
 import GuildVanityURLTab from '@app/features/guild/components/modals/guild_tabs/GuildVanityURLTab';
-import GuildMusicTab from '@app/features/guild/components/modals/guild_tabs/GuildMusicTab';
 import GuildWebhooksTab from '@app/features/guild/components/modals/guild_tabs/GuildWebhooksTab';
 import GuildOverviewTab from '@app/features/guild/components/modals/guild_tabs/guild_overview_tab';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
@@ -27,8 +27,8 @@ import {
 	type Icon,
 	type IconWeight,
 	LinkIcon,
-	ProhibitIcon,
 	MusicNotesIcon,
+	ProhibitIcon,
 	ShieldIcon,
 	SmileyIcon,
 	SpeakerHighIcon,

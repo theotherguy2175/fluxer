@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type {IKVProvider} from '@pkgs/kv_client/src/IKVProvider';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
+import type {IKVProvider} from '@pkgs/kv_client/src/IKVProvider';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {
 	createChannelID,

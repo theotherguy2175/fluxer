@@ -158,7 +158,7 @@ export class SubsonicClient {
 			throw new SubsonicError('Navidrome sent a response that is not valid');
 		}
 		const payload = body['subsonic-response'];
-		if (!payload || payload['status'] !== 'ok') {
+		if (payload?.['status'] !== 'ok') {
 			const error = payload?.['error'] as {code?: number; message?: string} | undefined;
 			if (error?.code === 40 || error?.code === 41)
 				throw new SubsonicAuthError(error.message ?? 'Wrong username or password');

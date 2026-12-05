@@ -15,8 +15,8 @@ import {
 	SubsonicSearchResponse,
 	SubsonicStatusResponse,
 } from '@fluxer/schema/src/domains/guild/GuildMusicSchemas';
-import {Config} from '../../../Config';
 import {createGuildID} from '../../../BrandedTypes';
+import {Config} from '../../../Config';
 import {LoginRequired} from '../../../middleware/AuthMiddleware';
 import {RateLimitMiddleware} from '../../../middleware/RateLimitMiddleware';
 import {OpenAPI} from '../../../middleware/ResponseTypeMiddleware';

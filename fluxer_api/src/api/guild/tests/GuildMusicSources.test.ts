@@ -10,8 +10,8 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {createGuildID, createMusicPlaylistID, createMusicTrackID, createUserID} from '../../BrandedTypes';
 import {GuildMusicTrack} from '../../models/GuildMusicTrack';
 import {GuildMusicService} from '../music/GuildMusicService';
-import {SubsonicClient, type SubsonicSong} from '../music/subsonic/SubsonicClient';
 import {encryptNavidromePassword} from '../music/subsonic/NavidromeCredentials';
+import {SubsonicClient, type SubsonicSong} from '../music/subsonic/SubsonicClient';
 
 const fakeClient = {
 	randomSongs: vi.spyOn(SubsonicClient.prototype, 'randomSongs'),

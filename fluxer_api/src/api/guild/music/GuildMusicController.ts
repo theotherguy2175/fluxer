@@ -10,11 +10,11 @@ import {
 	GuildMusicPlaylistUpdateRequest,
 	GuildMusicSettingsResponse,
 	GuildMusicSettingsUpdateRequest,
-	NavidromeTestRequest,
-	NavidromeTestResponse,
 	GuildMusicTrackResponse,
 	GuildMusicTrackUpdateRequest,
 	GuildMusicTrackUploadRequest,
+	NavidromeTestRequest,
+	NavidromeTestResponse,
 } from '@fluxer/schema/src/domains/guild/GuildMusicSchemas';
 import {createGuildID, createMusicPlaylistID, createMusicTrackID} from '../../BrandedTypes';
 import {LoginRequired} from '../../middleware/AuthMiddleware';

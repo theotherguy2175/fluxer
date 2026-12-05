@@ -75,33 +75,74 @@ export function GuildMusicPlaybackController(app: HonoApp) {
 			return ctx.json(state, 200);
 		},
 	);
-	for (const action of ['pause', 'resume', 'stop', 'previous'] as const) {
-		app.post(
-			`/voice/channels/:channel_id/music/${action}`,
-			RateLimitMiddleware(RateLimitConfigs.VOICE_MUSIC_COMMAND),
-			LoginRequired,
-			Validator('param', ChannelIdParam),
-			openApi(
-				`${action}_voice_channel_music`,
-				`${action[0]?.toUpperCase()}${action.slice(1)} music in a voice channel`,
-				`Applies the ${action} command to the channel's music session and dispatches MUSIC_STATE_UPDATE.`,
-			),
-			async (ctx) => {
-				const userId = ctx.get('user').id;
-				const channelId = createChannelID(ctx.req.valid('param').channel_id);
-				const sessions = ctx.get('guildMusicSessionService');
-				const state =
-					action === 'pause'
-						? await sessions.pause(userId, channelId)
-						: action === 'resume'
-							? await sessions.resume(userId, channelId)
-							: action === 'stop'
-								? await sessions.stop(userId, channelId)
-								: await sessions.previous(userId, channelId);
-				return ctx.json(state, 200);
-			},
-		);
-	}
+	app.post(
+		'/voice/channels/:channel_id/music/pause',
+		RateLimitMiddleware(RateLimitConfigs.VOICE_MUSIC_COMMAND),
+		LoginRequired,
+		Validator('param', ChannelIdParam),
+		openApi(
+			'pause_voice_channel_music',
+			'Pause music in a voice channel',
+			"Applies the pause command to the channel's music session and dispatches MUSIC_STATE_UPDATE.",
+		),
+		async (ctx) => {
+			const userId = ctx.get('user').id;
+			const channelId = createChannelID(ctx.req.valid('param').channel_id);
+			const state = await ctx.get('guildMusicSessionService').pause(userId, channelId);
+			return ctx.json(state, 200);
+		},
+	);
+	app.post(
+		'/voice/channels/:channel_id/music/resume',
+		RateLimitMiddleware(RateLimitConfigs.VOICE_MUSIC_COMMAND),
+		LoginRequired,
+		Validator('param', ChannelIdParam),
+		openApi(
+			'resume_voice_channel_music',
+			'Resume music in a voice channel',
+			"Applies the resume command to the channel's music session and dispatches MUSIC_STATE_UPDATE.",
+		),
+		async (ctx) => {
+			const userId = ctx.get('user').id;
+			const channelId = createChannelID(ctx.req.valid('param').channel_id);
+			const state = await ctx.get('guildMusicSessionService').resume(userId, channelId);
+			return ctx.json(state, 200);
+		},
+	);
+	app.post(
+		'/voice/channels/:channel_id/music/stop',
+		RateLimitMiddleware(RateLimitConfigs.VOICE_MUSIC_COMMAND),
+		LoginRequired,
+		Validator('param', ChannelIdParam),
+		openApi(
+			'stop_voice_channel_music',
+			'Stop music in a voice channel',
+			"Applies the stop command to the channel's music session and dispatches MUSIC_STATE_UPDATE.",
+		),
+		async (ctx) => {
+			const userId = ctx.get('user').id;
+			const channelId = createChannelID(ctx.req.valid('param').channel_id);
+			const state = await ctx.get('guildMusicSessionService').stop(userId, channelId);
+			return ctx.json(state, 200);
+		},
+	);
+	app.post(
+		'/voice/channels/:channel_id/music/previous',
+		RateLimitMiddleware(RateLimitConfigs.VOICE_MUSIC_COMMAND),
+		LoginRequired,
+		Validator('param', ChannelIdParam),
+		openApi(
+			'previous_voice_channel_music',
+			'Previous music in a voice channel',
+			"Applies the previous command to the channel's music session and dispatches MUSIC_STATE_UPDATE.",
+		),
+		async (ctx) => {
+			const userId = ctx.get('user').id;
+			const channelId = createChannelID(ctx.req.valid('param').channel_id);
+			const state = await ctx.get('guildMusicSessionService').previous(userId, channelId);
+			return ctx.json(state, 200);
+		},
+	);
 	app.post(
 		'/voice/channels/:channel_id/music/next',
 		RateLimitMiddleware(RateLimitConfigs.VOICE_MUSIC_COMMAND),
