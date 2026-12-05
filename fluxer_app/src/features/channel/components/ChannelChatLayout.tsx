@@ -5,7 +5,6 @@ import {msg} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
-import {createContext, useContext} from 'react';
 
 const MESSAGES_DESCRIPTOR = msg({
 	message: 'Messages',
@@ -19,22 +18,17 @@ const MESSAGE_COMPOSER_DESCRIPTOR = msg({
 interface ChannelChatLayoutProps {
 	messages: React.ReactNode;
 	textarea: React.ReactNode;
-	hideBottomBar?: boolean;
+	jumpSections?: boolean;
 }
 
-const ChannelComposerAmbientStatusVisibilityContext = createContext(true);
-
-export function useChannelComposerAmbientStatusVisibility(): boolean {
-	return useContext(ChannelComposerAmbientStatusVisibilityContext);
-}
-
-export const ChannelChatLayout = observer(({messages, textarea, hideBottomBar = false}: ChannelChatLayoutProps) => {
+export const ChannelChatLayout = observer(({messages, textarea, jumpSections = true}: ChannelChatLayoutProps) => {
 	const {i18n} = useLingui();
 	return (
 		<div className={styles.container} data-flx="channel.channel-chat-layout.container">
 			<section
 				className={styles.messagesArea}
 				aria-label={i18n._(MESSAGES_DESCRIPTOR)}
+				data-jump-section={jumpSections ? 'messages' : undefined}
 				data-flx="channel.channel-chat-layout.messages-area"
 			>
 				{messages}
@@ -42,11 +36,10 @@ export const ChannelChatLayout = observer(({messages, textarea, hideBottomBar = 
 			<section
 				className={styles.textareaArea}
 				aria-label={i18n._(MESSAGE_COMPOSER_DESCRIPTOR)}
+				data-jump-section={jumpSections ? 'composer' : undefined}
 				data-flx="channel.channel-chat-layout.textarea-area"
 			>
-				<ChannelComposerAmbientStatusVisibilityContext.Provider value={!hideBottomBar}>
-					{textarea}
-				</ChannelComposerAmbientStatusVisibilityContext.Provider>
+				{textarea}
 			</section>
 		</div>
 	);

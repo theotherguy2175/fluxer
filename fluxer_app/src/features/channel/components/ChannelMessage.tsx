@@ -1,27 +1,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Accessibility from '@app/features/accessibility/state/Accessibility';
+import {
+	calculateSwipeVelocity,
+	pushVelocitySample,
+	SWIPE_VELOCITY_THRESHOLD,
+	type VelocitySample,
+} from '@app/features/app/hooks/SwipeVelocity';
 import {useContextMenuHoverState} from '@app/features/app/hooks/useContextMenuHoverState';
 import {isMediaOnlyEmbed} from '@app/features/channel/components/embeds/EmbedRenderUtils';
-import {MessageActionBar, MessageActionBarCore} from '@app/features/channel/components/MessageActionBar';
+import {MessageActionBar} from '@app/features/channel/components/MessageActionBar';
 import {MessageActionBottomSheet} from '@app/features/channel/components/MessageActionBottomSheet';
-import {requestDeleteMessage} from '@app/features/channel/components/MessageActionUtils';
+import {
+	getMessagePermissions,
+	requestDeleteMessage,
+	requestMessageReply,
+	startMessageEdit,
+} from '@app/features/channel/components/MessageActionUtils';
 import {useMessageHoverState} from '@app/features/channel/components/MessageHoverState';
 import {MessageViewContextProvider} from '@app/features/channel/components/MessageViewContext';
 import type {Channel} from '@app/features/channel/models/Channel';
 import DeveloperOptions from '@app/features/devtools/state/DeveloperOptions';
+import type {GuildRole} from '@app/features/guild/models/GuildRole';
 import {parse} from '@app/features/messaging/components/markdown/renderers';
 import {MarkdownContext} from '@app/features/messaging/components/markdown/renderers/RendererTypes';
 import type {Message as MessageModel} from '@app/features/messaging/models/MessagingMessage';
 import MessageEdit from '@app/features/messaging/state/MessageEdit';
 import MessageFocus from '@app/features/messaging/state/MessageFocus';
 import MessageReply from '@app/features/messaging/state/MessageReply';
+import {buildMessageAccessibleName} from '@app/features/messaging/utils/MessageAccessibleName';
 import {getMessageComponent} from '@app/features/messaging/utils/MessageComponentUtils';
-import {renderAstToPlaintext} from '@app/features/messaging/utils/markdown/Plaintext';
 import {NodeType} from '@app/features/messaging/utils/markdown/parser/Enums';
-import {SystemMessageUtils} from '@app/features/messaging/utils/SystemMessageUtils';
+import {isMarkdownParserReady} from '@app/features/messaging/utils/markdown/parser/MarkdownParserWasm';
 import * as ReadStateCommands from '@app/features/read_state/commands/ReadStateCommands';
 import styles from '@app/features/theme/styles/Message.module.css';
+import {ThreadStarterDivider, ThreadStarterMessage} from '@app/features/threads/components/ThreadSystemMessages';
 import {MessageContextMenu} from '@app/features/ui/action_menu/MessageContextMenu';
 import * as ContextMenuCommands from '@app/features/ui/commands/ContextMenuCommands';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
@@ -29,7 +42,6 @@ import KeyboardMode from '@app/features/ui/state/KeyboardMode';
 import MobileLayout from '@app/features/ui/state/MobileLayout';
 import UserSettings from '@app/features/user/state/UserSettings';
 import Users from '@app/features/user/state/Users';
-import * as DateUtils from '@app/features/user/utils/DateFormatting';
 import * as NicknameUtils from '@app/features/user/utils/NicknameUtils';
 import {FLUXERBOT_ID} from '@fluxer/constants/src/AppConstants';
 import {MessagePreviewContext, MessageStates, MessageTypes} from '@fluxer/constants/src/ChannelConstants';
@@ -40,41 +52,9 @@ import {observer} from 'mobx-react-lite';
 import type React from 'react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
-const ATTACHMENT_DESCRIPTOR = msg({
-	message: 'attachment',
-	comment:
-		'Screen-reader fragment listing one attachment on a message. Lowercase because it appears inside a longer sentence.',
-});
-const ATTACHMENTS_DESCRIPTOR = msg({
-	message: '{length, plural, one {# attachment} other {# attachments}}',
-	comment: 'Screen-reader fragment listing multiple attachments on a message. length is the count.',
-});
-const STICKER_DESCRIPTOR = msg({
-	message: 'sticker',
-	comment:
-		'Screen-reader fragment listing one sticker on a message. Lowercase because it appears inside a longer sentence.',
-});
-const STICKERS_DESCRIPTOR = msg({
-	message: '{length, plural, one {# sticker} other {# stickers}}',
-	comment: 'Screen-reader fragment listing multiple stickers on a message. length is the count.',
-});
-const EMBED_DESCRIPTOR = msg({
-	message: 'embed',
-	comment:
-		'Screen-reader fragment listing one embed on a message. Lowercase because it appears inside a longer sentence.',
-});
-const EMBEDS_DESCRIPTOR = msg({
-	message: '{length, plural, one {# embed} other {# embeds}}',
-	comment: 'Screen-reader fragment listing multiple embeds on a message. length is the count.',
-});
-const NO_TEXT_CONTENT_DESCRIPTOR = msg({
-	message: 'no text content',
-	comment:
-		'Screen-reader fragment indicating the message has no text body. Lowercase because it appears inside a longer sentence.',
-});
-const MESSAGE_DESCRIPTOR = msg({
-	message: 'message',
-	comment: 'Fallback role label used in screen-reader message summaries.',
+const MESSAGE_ROLE_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Message',
+	comment: 'Screen reader role name read for each message in a channel, in place of "article".',
 });
 const MESSAGE_TYPE_NAMES: Record<number, string> = Object.fromEntries(
 	Object.entries(MessageTypes).map(([name, value]) => [value, name]),
@@ -88,13 +68,13 @@ const shouldApplyGroupedLayout = (message: MessageModel, _prevMessage?: MessageM
 const isDisplaySystemMessage = (message: MessageModel): boolean =>
 	message.type !== MessageTypes.DEFAULT && message.type !== MessageTypes.REPLY;
 const isActivationKey = (key: string) => key === 'Enter' || key === ' ' || key === 'Spacebar' || key === 'Space';
-const MAX_ARIA_MESSAGE_TEXT_LENGTH = 220;
 const LONG_PRESS_DELAY = 500;
 const MOVEMENT_THRESHOLD = 10;
-const SWIPE_VELOCITY_THRESHOLD = 0.4;
 const HIGHLIGHT_DELAY = 100;
 const SUPPRESS_POST_LONG_PRESS_CLICK_MS = 750;
 const NESTED_LONG_PRESS_OWNER_SELECTOR = '[data-long-press-owner="true"]';
+const DOUBLE_CLICK_INTERACTIVE_TARGET_SELECTOR =
+	'a, button, input, textarea, select, video, audio, [role="button"], [contenteditable="true"]';
 const mobileLongPressScrollCancelHandlers = new Set<() => void>();
 
 let mobileLongPressScrollListenerAttached = false;
@@ -156,14 +136,8 @@ const getElementFromEventTarget = (target: EventTarget | null): Element | null =
 };
 const isNestedLongPressOwnerTarget = (target: EventTarget | null): boolean =>
 	getElementFromEventTarget(target)?.closest(NESTED_LONG_PRESS_OWNER_SELECTOR) != null;
-const normalizeAriaLabelText = (text: string): string => text.replace(/\s+/g, ' ').trim();
-const truncateAriaLabelText = (text: string): string => {
-	const normalized = normalizeAriaLabelText(text);
-	if (normalized.length <= MAX_ARIA_MESSAGE_TEXT_LENGTH) {
-		return normalized;
-	}
-	return `${normalized.slice(0, MAX_ARIA_MESSAGE_TEXT_LENGTH - 1).trimEnd()}...`;
-};
+const isDoubleClickInteractiveTarget = (target: EventTarget | null): boolean =>
+	getElementFromEventTarget(target)?.closest(DOUBLE_CLICK_INTERACTIVE_TARGET_SELECTOR) != null;
 export type MessageBehaviorOverrides = Partial<{
 	mobileLayoutEnabled: boolean;
 	messageGroupSpacing: number;
@@ -175,6 +149,7 @@ export type MessageBehaviorOverrides = Partial<{
 	contextMenuOpen: boolean;
 	disableContextMenu: boolean;
 	disableContextMenuTracking: boolean;
+	disableDoubleClick: boolean;
 }>;
 
 interface MessageProps {
@@ -187,10 +162,10 @@ interface MessageProps {
 	previewOverrides?: {
 		usernameColor?: string;
 		displayName?: string;
+		iconRole?: GuildRole | null;
 	};
 	removeTopSpacing?: boolean;
 	isJumpTarget?: boolean;
-	previewMode?: boolean;
 	behaviorOverrides?: MessageBehaviorOverrides;
 	compact?: boolean;
 	idPrefix?: string;
@@ -209,7 +184,6 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 		previewOverrides,
 		removeTopSpacing = false,
 		isJumpTarget = false,
-		previewMode,
 		behaviorOverrides,
 		compact,
 		idPrefix = 'message',
@@ -243,64 +217,53 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 		behaviorOverrides?.messageGroupSpacing ?? Accessibility.getMessageGroupSpacingValue(messageDisplayCompact);
 	const authorName =
 		previewOverrides?.displayName || NicknameUtils.getNickname(message.author, channel.guildId, channel.id);
+	const markdownParserReady = isMarkdownParserReady();
 	const {nodes: astNodes} = useMemo(
 		() =>
 			parse({
 				content: message.content,
 				context: MarkdownContext.STANDARD_WITH_JUMBO,
 			}),
-		[message.content],
+		[message.content, markdownParserReady],
 	);
-	const messageAriaLabel = useMemo(() => {
-		const timeLabel = DateUtils.getFormattedDateTime(message.timestamp);
-		const systemText = message.isSystemMessage() ? SystemMessageUtils.stringify(message, i18n) : null;
-		let text =
-			systemText ||
-			renderAstToPlaintext(astNodes, {
-				channelId: channel.id,
-				preserveMarkdown: false,
-				includeEmojiNames: true,
-				i18n,
-			});
-		if (!text && message.attachments.length > 0) {
-			text =
-				message.attachments.length === 1
-					? i18n._(ATTACHMENT_DESCRIPTOR)
-					: i18n._(ATTACHMENTS_DESCRIPTOR, {length: message.attachments.length});
-		}
-		if (!text && message.stickerItems.length > 0) {
-			text =
-				message.stickerItems.length === 1
-					? i18n._(STICKER_DESCRIPTOR)
-					: i18n._(STICKERS_DESCRIPTOR, {length: message.stickerItems.length});
-		}
-		if (!text && message.embeds.length > 0) {
-			text =
-				message.embeds.length === 1
-					? i18n._(EMBED_DESCRIPTOR)
-					: i18n._(EMBEDS_DESCRIPTOR, {length: message.embeds.length});
-		}
-		if (!text) {
-			text = i18n._(NO_TEXT_CONTENT_DESCRIPTOR);
-		}
-		return `${authorName}, ${truncateAriaLabelText(text)}, ${timeLabel}, ${i18n._(MESSAGE_DESCRIPTOR)}`;
-	}, [
-		astNodes,
-		authorName,
-		channel.id,
-		i18n.locale,
-		message,
-		message.attachments.length,
-		message.content,
-		message.embeds.length,
-		message.stickerItems.length,
-		message.timestamp,
-	]);
+	const messageAriaLabel = buildMessageAccessibleName({message, channel, authorName, astNodes, i18n});
 	const handleAltClick = useCallback(
 		(event: React.MouseEvent) => {
 			handleAltClickEvent(event, message);
 		},
 		[message],
+	);
+	const handleDoubleClick = useCallback(
+		(event: React.MouseEvent) => {
+			if (
+				behaviorOverrides?.disableDoubleClick ||
+				!Accessibility.messageDoubleClickActions ||
+				mobileLayoutEnabled ||
+				(previewContext && previewContext !== MessagePreviewContext.LIST_POPOUT) ||
+				message.state !== MessageStates.SENT ||
+				!message.isUserMessage() ||
+				isEditing ||
+				isDoubleClickInteractiveTarget(event.target)
+			) {
+				return;
+			}
+			const permissions = getMessagePermissions(message, channel);
+			if (!permissions?.canSendMessages) return;
+			if (permissions.canEditMessage && !message.messageSnapshots) {
+				startMessageEdit(message);
+				return;
+			}
+			if (!isReplying) requestMessageReply(message, {sourceChannel: channel});
+		},
+		[
+			previewContext,
+			message,
+			channel,
+			isEditing,
+			isReplying,
+			mobileLayoutEnabled,
+			behaviorOverrides?.disableDoubleClick,
+		],
 	);
 	const handleAltKeyDown = useCallback(
 		(event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -355,7 +318,7 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 		],
 	);
 	const touchStartPos = useRef<{x: number; y: number} | null>(null);
-	const velocitySamples = useRef<Array<{x: number; y: number; timestamp: number}>>([]);
+	const velocitySamples = useRef<Array<VelocitySample>>([]);
 	const highlightTimerRef = useRef<NodeJS.Timeout | null>(null);
 	const suppressClickUntilRef = useRef(0);
 	const unsubscribeLongPressScrollCancel = useCallback(() => {
@@ -382,26 +345,6 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 		},
 		[unsubscribeLongPressScrollCancel],
 	);
-	const calculateVelocity = useCallback((): number => {
-		const samples = velocitySamples.current;
-		if (samples.length < 2) return 0;
-		const now = performance.now();
-		let firstRecentIndex = samples.length - 1;
-		for (let i = samples.length - 1; i >= 0; i--) {
-			if (now - samples[i].timestamp >= 100) {
-				break;
-			}
-			firstRecentIndex = i;
-		}
-		if (samples.length - firstRecentIndex < 2) return 0;
-		const first = samples[firstRecentIndex];
-		const last = samples[samples.length - 1];
-		const dt = last.timestamp - first.timestamp;
-		if (dt === 0) return 0;
-		const dx = last.x - first.x;
-		const dy = last.y - first.y;
-		return Math.sqrt(dx * dx + dy * dy) / dt;
-	}, []);
 	const handleLongPressStart = useCallback(
 		(event: React.TouchEvent) => {
 			if (!mobileLayoutEnabled || previewContext || isNestedLongPressOwnerTarget(event.target)) {
@@ -445,22 +388,19 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 			if (!touchStartPos.current) return;
 			const touch = event.touches[0];
 			if (!touch) return;
-			velocitySamples.current.push({x: touch.clientX, y: touch.clientY, timestamp: performance.now()});
-			if (velocitySamples.current.length > 10) {
-				velocitySamples.current.shift();
-			}
+			pushVelocitySample(velocitySamples.current, touch.clientX, touch.clientY);
 			const deltaX = Math.abs(touch.clientX - touchStartPos.current.x);
 			const deltaY = Math.abs(touch.clientY - touchStartPos.current.y);
 			if (deltaX > MOVEMENT_THRESHOLD || deltaY > MOVEMENT_THRESHOLD) {
 				clearLongPressState();
 				return;
 			}
-			const velocity = calculateVelocity();
+			const velocity = calculateSwipeVelocity(velocitySamples.current, performance.now());
 			if (velocity > SWIPE_VELOCITY_THRESHOLD) {
 				clearLongPressState();
 			}
 		},
-		[clearLongPressState, calculateVelocity],
+		[clearLongPressState],
 	);
 	const handleClickCapture = useCallback(
 		(event: React.MouseEvent<HTMLDivElement>) => {
@@ -559,21 +499,6 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 			messageDisplayCompact,
 			previewContext,
 			previewOverrides,
-			previewPermissions: previewMode
-				? {
-						isDM: false,
-						canSendMessages: true,
-						canAddReactions: true,
-						canEditMessage: true,
-						canDeleteMessage: true,
-						canDeleteAttachment: true,
-						canPinMessage: true,
-						canForwardMessage: true,
-						canCrosspostMessage: false,
-						canSuppressEmbeds: true,
-						shouldRenderSuppressEmbeds: false,
-					}
-				: undefined,
 			onPopoutToggle: handlePopoutToggle,
 			suppressMessageActions,
 			onHeadingActivate,
@@ -587,19 +512,19 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 			messageDisplayCompact,
 			previewContext,
 			previewOverrides,
-			previewMode,
 			handlePopoutToggle,
 			suppressMessageActions,
 			onHeadingActivate,
 		],
 	);
+	const messageElement = getMessageComponent(message, channel, forceUnknownMessageType);
 	const messageComponent = (
 		<MessageViewContextProvider value={messageContextValue} data-flx="channel.message.message-view-context-provider">
-			{getMessageComponent(message, channel, forceUnknownMessageType)}
+			{messageElement}
 		</MessageViewContextProvider>
 	);
 	const shouldHideContent =
-		UserSettings.getRenderEmbeds() &&
+		UserSettings.renderEmbeds &&
 		message.embeds.length > 0 &&
 		message.embeds.every(isMediaOnlyEmbed) &&
 		astNodes.length === 1 &&
@@ -672,8 +597,8 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 		[previewContext, suppressMessageActions, message.state, isEditing, mobileLayoutEnabled],
 	);
 	const isActionBarForcedVisible = useMemo(
-		() => Boolean(previewMode || isKeyboardFocused || contextMenuOpen || isPopoutOpen),
-		[previewMode, isKeyboardFocused, contextMenuOpen, isPopoutOpen],
+		() => Boolean(isKeyboardFocused || contextMenuOpen || isPopoutOpen),
+		[isKeyboardFocused, contextMenuOpen, isPopoutOpen],
 	);
 	const isActionBarActive = isHovering || isActionBarForcedVisible;
 	const wasActionBarActivatedRef = useRef(false);
@@ -704,6 +629,7 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 				<div
 					role="article"
 					aria-label={messageAriaLabel}
+					aria-roledescription={i18n._(MESSAGE_ROLE_DESCRIPTION_DESCRIPTOR)}
 					id={`${idPrefix}-${channel.id}-${message.id}`}
 					data-message-id={message.id}
 					data-channel-id={channel.id}
@@ -733,11 +659,12 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 					data-flx-action-bar={shouldShowActionBar ? 'true' : undefined}
 					data-flx-action-bar-active={shouldShowActionBar && isActionBarActive ? 'true' : undefined}
 					data-flx-action-bar-forced={shouldShowActionBar && isActionBarForcedVisible ? 'true' : undefined}
-					tabIndex={keyboardModeEnabled ? -1 : undefined}
+					tabIndex={-1}
 					className={messageClasses}
 					ref={messageRef}
 					onClickCapture={handleClickCapture}
 					onClick={handleAltClick}
+					onDoubleClick={handleDoubleClick}
 					onKeyDown={handleAltKeyDown}
 					onFocus={handleFocusWithin}
 					onBlur={handleBlurWithin}
@@ -756,39 +683,21 @@ export const Message: React.FC<MessageProps> = observer((props) => {
 						data-flx="channel.message.focus-ring-anchor"
 					/>
 					{messageComponent}
-					{shouldMountActionBar &&
-						(previewMode ? (
-							<MessageActionBarCore
-								message={message}
-								handleDelete={handleDelete}
-								permissions={{
-									channel,
-									canSendMessages: true,
-									canAddReactions: true,
-									canEditMessage: true,
-									canDeleteMessage: true,
-									canPinMessage: true,
-									canForwardMessage: true,
-									canCrosspostMessage: false,
-									shouldRenderSuppressEmbeds: true,
-								}}
-								developerMode={false}
-								isActive={isActionBarActive}
-								onPopoutToggle={handlePopoutToggle}
-								data-flx="channel.message.message-action-bar-core"
-							/>
-						) : (
-							<MessageActionBar
-								message={message}
-								handleDelete={handleDelete}
-								sourceChannel={channel}
-								isActive={isActionBarActive}
-								onPopoutToggle={handlePopoutToggle}
-								data-flx="channel.message.message-action-bar"
-							/>
-						))}
+					{shouldMountActionBar && (
+						<MessageActionBar
+							message={message}
+							handleDelete={handleDelete}
+							sourceChannel={channel}
+							isActive={isActionBarActive}
+							onPopoutToggle={handlePopoutToggle}
+							data-flx="channel.message.message-action-bar"
+						/>
+					)}
 				</div>
 			</FocusRing>
+			{messageElement.type === ThreadStarterMessage && (
+				<ThreadStarterDivider message={message} data-flx="channel.message.thread-starter-divider" />
+			)}
 			{shouldShowBottomSheet && (
 				<MessageActionBottomSheet
 					isOpen={shouldShowBottomSheet}

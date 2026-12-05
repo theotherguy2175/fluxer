@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type {KeybindCommand} from '@app/features/input/state/InputKeybind';
-import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
+import {isGuildVoiceLikeChannelType} from '@fluxer/constants/src/ChannelConstants';
 
 const VOICE_CALL_FULLSCREEN_ALLOWED_ACTIONS = new Set<KeybindCommand>([
 	'system_open_theme_studio_popout',
+	'system_toggle_custom_css',
 	'voice_toggle_mute',
 	'voice_toggle_deafen',
 	'voice_push_to_talk',
@@ -51,7 +52,7 @@ export function isKeybindBlockedByCompactVoiceCallView({
 	isPrivateCompactCallExpanded,
 }: CompactVoiceCallKeybindBlockOptions): boolean {
 	if (!COMPACT_CALL_TEXTAREA_ACTIONS.has(action)) return false;
-	if (channelType === ChannelTypes.GUILD_VOICE) {
+	if (channelType != null && isGuildVoiceLikeChannelType(channelType)) {
 		return isGuildVoiceCallExpanded;
 	}
 	return isPrivateChannel && isConnectedToPrivateCall && isPrivateCompactCallExpanded;

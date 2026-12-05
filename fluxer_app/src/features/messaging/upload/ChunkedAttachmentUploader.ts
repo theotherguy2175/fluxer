@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {wrapDesktopLocalUploadURL} from '@app/features/messaging/utils/DesktopResourceUrl';
+import {resolveRetryAfterMs} from '@app/features/messaging/utils/RetryAfterUtils';
 import {http} from '@app/features/platform/transport/RestTransport';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {Logger} from '@app/features/platform/utils/AppLogger';
+import {isAbortError} from '@app/features/platform/utils/PlatformHelpers';
 import {ExponentialBackoff} from '@app/features/platform/utils/RetryScheduler';
 
 const logger = new Logger('ChunkedAttachmentUploader');
-export const MAX_CONCURRENT_PARTS = 4;
-export const PART_MAX_ATTEMPTS = 4;
+const MAX_CONCURRENT_PARTS = 4;
+const PART_MAX_ATTEMPTS = 8;
 const PART_RETRY_MIN_DELAY_MS = 500;
 const PART_RETRY_MAX_DELAY_MS = 8000;
 const PART_RETRY_HARD_CAP_MS = 30_000;
+const PART_STALL_TIMEOUT_MS = 30_000;
+const PART_RESPONSE_TIMEOUT_MS = 300_000;
 
 export interface ChunkedUploadPart {
 	partNumber: number;
@@ -29,11 +34,15 @@ export interface ChunkedUploadHooks {
 	onProgress?: (uploadedBytes: number, totalBytes: number) => void;
 }
 
-function isAbortError(error: unknown): boolean {
-	return error instanceof DOMException && error.name === 'AbortError';
+class PartStalledError extends Error {
+	constructor() {
+		super('Upload part made no progress');
+		this.name = 'PartStalledError';
+	}
 }
 
 function isTransientError(error: unknown): boolean {
+	if (error instanceof PartStalledError) return true;
 	if (error instanceof DOMException && error.name === 'TimeoutError') return true;
 	if (error instanceof HttpError) {
 		const status = error.status;
@@ -42,21 +51,6 @@ function isTransientError(error: unknown): boolean {
 	}
 	if (error instanceof Error && error.message === 'Network error during request') return true;
 	return false;
-}
-
-function parseRetryAfterMs(error: unknown): number | null {
-	if (!(error instanceof HttpError)) return null;
-	const raw = error.responseHeaders['retry-after'] ?? error.responseHeaders['Retry-After'];
-	if (!raw) return null;
-	const seconds = Number(raw);
-	if (Number.isFinite(seconds) && seconds >= 0) {
-		return Math.min(seconds * 1000, PART_RETRY_HARD_CAP_MS);
-	}
-	const dateMs = Date.parse(raw);
-	if (!Number.isNaN(dateMs)) {
-		return Math.max(0, Math.min(dateMs - Date.now(), PART_RETRY_HARD_CAP_MS));
-	}
-	return null;
 }
 
 interface PartAttemptResult {
@@ -122,21 +116,34 @@ export async function uploadFileInChunks(plan: ChunkedUploadPlan, hooks: Chunked
 					const backoff = new ExponentialBackoff({
 						minDelay: PART_RETRY_MIN_DELAY_MS,
 						maxDelay: PART_RETRY_MAX_DELAY_MS,
-						maxNumOfAttempts: PART_MAX_ATTEMPTS,
-						jitter: true,
 					});
 					let attempt = 0;
 					while (true) {
 						attempt++;
+						const attemptAbort = new AbortController();
+						const abortAttempt = () => attemptAbort.abort();
+						groupAbort.signal.addEventListener('abort', abortAttempt, {once: true});
+						let stalled = false;
+						let stallTimer = 0;
+						const armStallTimer = (timeoutMs: number) => {
+							window.clearTimeout(stallTimer);
+							stallTimer = window.setTimeout(() => {
+								stalled = true;
+								attemptAbort.abort();
+							}, timeoutMs);
+						};
 						try {
-							await http.put(part.uploadUrl, {
+							armStallTimer(PART_STALL_TIMEOUT_MS);
+							await http.put(wrapDesktopLocalUploadURL(part.uploadUrl), {
 								body: chunk,
+								auth: 'none',
 								headers: {
 									'Content-Type': contentType,
 								},
-								signal: groupAbort.signal,
+								signal: attemptAbort.signal,
 								onProgress: (event) => {
 									const loaded = Math.min(chunk.size, event.loaded);
+									armStallTimer(loaded < chunk.size ? PART_STALL_TIMEOUT_MS : PART_RESPONSE_TIMEOUT_MS);
 									if (loaded > loadedBytesByPart[index]) {
 										loadedBytesByPart[index] = loaded;
 										reportProgress();
@@ -146,7 +153,8 @@ export async function uploadFileInChunks(plan: ChunkedUploadPlan, hooks: Chunked
 							loadedBytesByPart[index] = chunk.size;
 							reportProgress();
 							return {partNumber: part.partNumber};
-						} catch (error) {
+						} catch (caught) {
+							const error = stalled && !groupAbort.signal.aborted ? new PartStalledError() : caught;
 							if (isAbortError(error)) {
 								throw error;
 							}
@@ -158,9 +166,10 @@ export async function uploadFileInChunks(plan: ChunkedUploadPlan, hooks: Chunked
 								throw error;
 							}
 							const backoffDelay = backoff.next();
-							const retryAfter = parseRetryAfterMs(error);
+							const hinted = error instanceof HttpError ? resolveRetryAfterMs(error) : null;
+							const retryAfter = hinted === null ? null : Math.min(hinted, PART_RETRY_HARD_CAP_MS);
 							const delay = retryAfter !== null ? Math.max(retryAfter, backoffDelay) : backoffDelay;
-							logger.info(
+							logger.debug(
 								`Part ${part.partNumber} attempt ${attempt} failed, retrying in ${Math.round(delay)}ms${
 									retryAfter !== null ? ' (server hint)' : ''
 								}`,
@@ -169,6 +178,10 @@ export async function uploadFileInChunks(plan: ChunkedUploadPlan, hooks: Chunked
 							loadedBytesByPart[index] = 0;
 							reportProgress();
 							await sleepOrAbort(delay, groupAbort.signal);
+							await waitUntilOnline(groupAbort.signal);
+						} finally {
+							window.clearTimeout(stallTimer);
+							groupAbort.signal.removeEventListener('abort', abortAttempt);
 						}
 					}
 				} catch (error) {
@@ -206,6 +219,24 @@ function sleepOrAbort(ms: number, signal: AbortSignal): Promise<void> {
 			window.clearTimeout(timer);
 			reject(new DOMException('Upload aborted', 'AbortError'));
 		};
+		signal.addEventListener('abort', onAbort, {once: true});
+	});
+}
+
+function waitUntilOnline(signal: AbortSignal): Promise<void> {
+	if (navigator.onLine) {
+		return Promise.resolve();
+	}
+	return new Promise((resolve, reject) => {
+		const onOnline = () => {
+			signal.removeEventListener('abort', onAbort);
+			resolve();
+		};
+		const onAbort = () => {
+			window.removeEventListener('online', onOnline);
+			reject(new DOMException('Upload aborted', 'AbortError'));
+		};
+		window.addEventListener('online', onOnline, {once: true});
 		signal.addEventListener('abort', onAbort, {once: true});
 	});
 }

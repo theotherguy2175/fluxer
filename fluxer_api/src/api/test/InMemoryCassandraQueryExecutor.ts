@@ -2,40 +2,12 @@
 
 import {getKvMeta} from '@app/api/database/CassandraMetaRegistry';
 import type {CassandraQueryExecutorForTesting} from '@app/api/database/CassandraQueryExecution';
-import type {
-	CassandraParams,
-	KvQueryCondition,
-	KvQueryMeta,
-	PreparedQuery,
-	WhereExpr,
-} from '@app/api/database/CassandraTypes';
-import {isConditionalQuery} from '@app/api/database/CassandraTypes';
+import type {CassandraParams, KvQueryCondition, KvQueryMeta, PreparedQuery} from '@app/api/database/CassandraTypes';
+import {getStatementMeta, isConditionalQuery} from '@app/api/database/CassandraTypes';
+import {lwtRows, writeKeys} from '@app/api/database/capture/CaptureKeys';
+import {matchesWhere, normalizeCql, rowComparator, valuesEqual} from '@app/api/database/PostgresKvQueryExecutor';
 
 type Row = Record<string, unknown>;
-
-function normalizeCql(cql: string): string {
-	return cql.replace(/\s+/g, ' ').trim();
-}
-
-function compareValues(a: unknown, b: unknown): number {
-	if (typeof a === 'bigint' || typeof b === 'bigint') {
-		const av = typeof a === 'bigint' ? a : BigInt(a as number | string);
-		const bv = typeof b === 'bigint' ? b : BigInt(b as number | string);
-		if (av === bv) return 0;
-		return av < bv ? -1 : 1;
-	}
-	const av = a instanceof Date ? a.getTime() : typeof a === 'bigint' ? Number(a) : a;
-	const bv = b instanceof Date ? b.getTime() : typeof b === 'bigint' ? Number(b) : b;
-	if (av === bv) return 0;
-	return (av as number | string) < (bv as number | string) ? -1 : 1;
-}
-
-function valuesEqual(a: unknown, b: unknown): boolean {
-	if (a == null && b == null) return true;
-	if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
-	if (Buffer.isBuffer(a) && Buffer.isBuffer(b)) return a.equals(b);
-	return a === b;
-}
 
 function matchesConditions(
 	row: Row | undefined,
@@ -80,63 +52,25 @@ function valueKey(value: unknown): string {
 	return `${typeof value}:${String(value)}`;
 }
 
-function getParam(params: CassandraParams, param: string): unknown {
-	return params[param];
-}
-
-function matchesWhere(row: Row, where: ReadonlyArray<WhereExpr<Row>> | undefined, params: CassandraParams): boolean {
-	for (const clause of where ?? []) {
-		switch (clause.kind) {
-			case 'eq':
-				if (!valuesEqual(row[clause.col], getParam(params, clause.param))) return false;
-				break;
-			case 'in': {
-				const values = getParam(params, clause.param) as ReadonlyArray<unknown> | Set<unknown> | undefined;
-				const haystack = values instanceof Set ? [...values] : (values ?? []);
-				if (!haystack.some((value) => valuesEqual(row[clause.col], value))) return false;
-				break;
-			}
-			case 'lt':
-				if (compareValues(row[clause.col], getParam(params, clause.param)) >= 0) return false;
-				break;
-			case 'lte':
-				if (compareValues(row[clause.col], getParam(params, clause.param)) > 0) return false;
-				break;
-			case 'gt':
-				if (compareValues(row[clause.col], getParam(params, clause.param)) <= 0) return false;
-				break;
-			case 'gte':
-				if (compareValues(row[clause.col], getParam(params, clause.param)) < 0) return false;
-				break;
-			case 'tokenGt':
-				break;
-			case 'tupleGt': {
-				const left = clause.cols.map((column) => row[column]);
-				const right = clause.params.map((param) => getParam(params, param));
-				let greater = false;
-				for (let i = 0; i < left.length; i += 1) {
-					const cmp = compareValues(left[i], right[i]);
-					if (cmp > 0) {
-						greater = true;
-						break;
-					}
-					if (cmp < 0) break;
-				}
-				if (!greater) return false;
-				break;
-			}
-		}
-	}
-	return true;
-}
-
 function projectRow(row: Row, columns: ReadonlyArray<string> | undefined): Row {
 	if (!columns) return cloneRow(row);
 	const projected: Row = {};
 	for (const column of columns) {
-		projected[column] = cloneValue(row[column]);
+		projected[column] = cloneValue(row[column] ?? null);
 	}
 	return projected;
+}
+
+function assertCaptureCanKey(query: PreparedQuery, meta: KvQueryMeta | undefined): void {
+	const {type} = getStatementMeta(query.cql);
+	if (type === 'SELECT') return;
+	const params = meta?.nowColumn ? {...query.params, [meta.nowColumn]: true} : query.params;
+	const keyed = isConditionalQuery({cql: query.cql, params, kvMeta: meta})
+		? lwtRows(meta, params)
+		: writeKeys(meta, type, params);
+	if (keyed === undefined) {
+		throw new Error(`Cassandra write capture cannot key this write: ${query.cql}`);
+	}
 }
 
 function parseRawMeta(cql: string): KvQueryMeta<Row> | null {
@@ -174,9 +108,14 @@ function parseRawMeta(cql: string): KvQueryMeta<Row> | null {
 
 export class InMemoryCassandraQueryExecutor implements CassandraQueryExecutorForTesting {
 	private readonly tables = new Map<string, Map<string, Row>>();
+	readonly executed: Array<KvQueryMeta> = [];
+	countStatements(statement: string): number {
+		return this.executed.filter((meta) => `${meta.action}:${meta.table.name}` === statement).length;
+	}
 
 	reset(): void {
 		this.tables.clear();
+		this.executed.length = 0;
 	}
 
 	private table(meta: KvQueryMeta): Map<string, Row> {
@@ -198,6 +137,9 @@ export class InMemoryCassandraQueryExecutor implements CassandraQueryExecutorFor
 
 	async executeQuery<T = Row>(query: PreparedQuery): Promise<Array<T>> {
 		const meta = this.meta(query);
+		const recordedMeta = query.kvMeta ?? getKvMeta(query.cql);
+		if (recordedMeta) this.executed.push(recordedMeta);
+		assertCaptureCanKey(query, recordedMeta);
 		switch (meta.action) {
 			case 'select':
 				return this.select(meta, query.params) as Array<T>;
@@ -227,6 +169,17 @@ export class InMemoryCassandraQueryExecutor implements CassandraQueryExecutorFor
 				return [];
 		}
 		return [];
+	}
+
+	async executePagedQuery<T = Row>(
+		query: PreparedQuery,
+		options: {pageSize: number; pageState?: string | null},
+	): Promise<{rows: Array<T>; pageState: string | null}> {
+		const rows = await this.executeQuery<T>(query);
+		const offset = options.pageState ? Number.parseInt(options.pageState, 10) : 0;
+		const page = rows.slice(offset, offset + options.pageSize);
+		const nextOffset = offset + page.length;
+		return {rows: page, pageState: nextOffset < rows.length ? String(nextOffset) : null};
 	}
 
 	async executeBatch(
@@ -349,20 +302,9 @@ export class InMemoryCassandraQueryExecutor implements CassandraQueryExecutorFor
 	}
 
 	private select(meta: KvQueryMeta, params: CassandraParams): Array<Row> {
-		let rows = [...this.table(meta).values()].filter((row) => matchesWhere(row, meta.where, params));
-		if (meta.orderBy) {
-			const direction = meta.orderBy.direction === 'DESC' ? -1 : 1;
-			const column = meta.orderBy.col as string;
-			const primaryKey = meta.table.primaryKey as ReadonlyArray<string>;
-			const columns = [column, ...primaryKey.slice(primaryKey.indexOf(column) + 1)];
-			rows = rows.sort((a, b) => {
-				for (const c of columns) {
-					const cmp = compareValues(a[c], b[c]);
-					if (cmp !== 0) return cmp * direction;
-				}
-				return 0;
-			});
-		}
+		let rows = [...this.table(meta).values()]
+			.filter((row) => matchesWhere(row, meta.where, params))
+			.sort(rowComparator(meta));
 		if (typeof meta.limit === 'number') {
 			rows = rows.slice(0, meta.limit);
 		}

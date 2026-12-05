@@ -1,49 +1,79 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type {UserID} from '@app/api/BrandedTypes';
+import type {GuildID, UserID} from '@app/api/BrandedTypes';
 
-type Nullish<T> = T | null;
 export type GiftCodeDurationType = 'days' | 'weeks' | 'months' | 'years';
 
 export interface GiftCodeRow {
 	code: string;
-	duration_months: Nullish<number>;
-	duration_type?: Nullish<GiftCodeDurationType>;
-	duration_quantity?: Nullish<number>;
+	duration_months: number | null;
+	duration_type?: GiftCodeDurationType | null;
+	duration_quantity?: number | null;
 	created_at: Date;
 	created_by_user_id: UserID;
-	redeemed_at: Nullish<Date>;
-	redeemed_by_user_id: Nullish<UserID>;
-	stripe_payment_intent_id: Nullish<string>;
-	visionary_sequence_number: Nullish<number>;
-	checkout_session_id: Nullish<string>;
-	revoked_at?: Nullish<Date>;
-	premium_reversed_seconds?: Nullish<number>;
+	redeemed_at: Date | null;
+	redeemed_by_user_id: UserID | null;
+	stripe_payment_intent_id: string | null;
+	visionary_sequence_number: number | null;
+	checkout_session_id: string | null;
+	revoked_at?: Date | null;
+	premium_reversed_seconds?: number | null;
+	redeemed_geoip_country_code?: string | null;
+	redeemed_billing_country_code?: string | null;
+	link_only?: boolean | null;
+	link_code?: string | null;
+	link_created_at?: Date | null;
+	link_expires_at?: Date | null;
+	recipient_user_id?: UserID | null;
+	recipient_guild_id?: GuildID | null;
+	non_premium_only?: boolean | null;
 	version: number;
 }
+
+export interface GiftCodeByLinkCodeRow {
+	link_code: string;
+	code: string;
+}
+
+export interface GiftRedemptionCountries {
+	geoipCountryCode: string | null;
+	billingCountryCode: string | null;
+}
+
+export const NO_GIFT_REDEMPTION_COUNTRIES: GiftRedemptionCountries = {
+	geoipCountryCode: null,
+	billingCountryCode: null,
+};
 
 export interface PaymentRow {
 	checkout_session_id: string;
 	user_id: UserID;
-	stripe_customer_id: Nullish<string>;
-	payment_intent_id: Nullish<string>;
-	subscription_id: Nullish<string>;
-	invoice_id: Nullish<string>;
-	price_id: Nullish<string>;
-	product_type: Nullish<string>;
+	stripe_customer_id: string | null;
+	payment_intent_id: string | null;
+	subscription_id: string | null;
+	invoice_id: string | null;
+	price_id: string | null;
+	product_type: string | null;
 	amount_cents: number;
 	currency: string;
 	status: string;
 	is_gift: boolean;
-	gift_code: Nullish<string>;
-	purchase_geoip_country_code: Nullish<string>;
-	purchase_client_country_code: Nullish<string>;
+	gift_code: string | null;
+	purchase_geoip_country_code: string | null;
+	purchase_client_country_code: string | null;
 	eu_withdrawal_waiver_required: boolean;
 	eu_withdrawal_waiver_accepted: boolean;
-	eu_withdrawal_waiver_accepted_at: Nullish<Date>;
-	eu_withdrawal_waiver_text_version: Nullish<string>;
+	eu_withdrawal_waiver_accepted_at: Date | null;
+	eu_withdrawal_waiver_text_version: string | null;
+	distribution?: string | null;
+	distribution_rate_bps?: number | null;
+	distribution_rule_version?: number | null;
+	distribution_base_amount_minor?: number | null;
+	distribution_purchase_ref?: string | null;
+	tax_amount_minor?: number | null;
+	tax_country?: string | null;
 	created_at: Date;
-	completed_at: Nullish<Date>;
+	completed_at: Date | null;
 	version: number;
 }
 
@@ -80,6 +110,13 @@ export const PAYMENT_COLUMNS = [
 	'eu_withdrawal_waiver_accepted',
 	'eu_withdrawal_waiver_accepted_at',
 	'eu_withdrawal_waiver_text_version',
+	'distribution',
+	'distribution_rate_bps',
+	'distribution_rule_version',
+	'distribution_base_amount_minor',
+	'distribution_purchase_ref',
+	'tax_amount_minor',
+	'tax_country',
 	'created_at',
 	'completed_at',
 	'version',
@@ -107,11 +144,21 @@ export const GIFT_CODE_COLUMNS = [
 	'checkout_session_id',
 	'revoked_at',
 	'premium_reversed_seconds',
+	'redeemed_geoip_country_code',
+	'redeemed_billing_country_code',
+	'link_only',
+	'link_code',
+	'link_created_at',
+	'link_expires_at',
+	'recipient_user_id',
+	'recipient_guild_id',
+	'non_premium_only',
 	'version',
 ] as const;
 export const GIFT_CODE_BY_CREATOR_COLUMNS = ['created_by_user_id', 'code'] as const;
 export const GIFT_CODE_BY_PAYMENT_INTENT_COLUMNS = ['stripe_payment_intent_id', 'code'] as const;
 export const GIFT_CODE_BY_REDEEMER_COLUMNS = ['redeemed_by_user_id', 'code'] as const;
+export const GIFT_CODE_BY_LINK_CODE_COLUMNS = ['link_code', 'code'] as const;
 export const VISIONARY_SLOT_COLUMNS = ['slot_index', 'user_id'] as const;
 
 export interface PaymentByPaymentIntentRow {

@@ -24,23 +24,13 @@ function generateWindowId(): string {
 class Window {
 	focused = getInitialFocused();
 	visible = getInitialVisible();
+	desktopShown = true;
 	windowSize: WindowSize = getWindowSize();
 	windowId: string = generateWindowId();
 	lastFocusedAt: number = Date.now();
-	createdAt: number = Date.now();
 
 	constructor() {
 		makeAutoObservable(this, {}, {autoBind: true});
-		this.initListeners();
-	}
-
-	private initListeners(): void {
-		window.addEventListener('focus', () => this.setFocused(true));
-		window.addEventListener('blur', () => this.setFocused(false));
-		document.addEventListener('visibilitychange', () => {
-			this.setVisible(!document.hidden);
-		});
-		window.addEventListener('resize', () => this.updateWindowSize());
 	}
 
 	setFocused(focused: boolean): void {
@@ -60,21 +50,28 @@ class Window {
 		}
 	}
 
+	setDesktopShown(shown: boolean): void {
+		if (this.desktopShown !== shown) {
+			logger.debug(`Desktop window shown changed: ${shown}`);
+			this.desktopShown = shown;
+		}
+	}
+
+	get onScreen(): boolean {
+		return this.visible && this.desktopShown;
+	}
+
 	updateWindowSize(): void {
-		this.windowSize = getWindowSize();
-		logger.debug(`Window resized: ${this.windowSize.width}x${this.windowSize.height}`);
+		const next = getWindowSize();
+		if (next.width === this.windowSize.width && next.height === this.windowSize.height) {
+			return;
+		}
+		this.windowSize = next;
+		logger.debug(`Window resized: ${next.width}x${next.height}`);
 	}
 
 	isFocused(): boolean {
 		return this.focused;
-	}
-
-	isVisible(): boolean {
-		return this.visible;
-	}
-
-	getWindowSize(): WindowSize {
-		return this.windowSize;
 	}
 }
 

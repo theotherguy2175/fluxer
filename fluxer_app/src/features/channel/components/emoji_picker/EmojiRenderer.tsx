@@ -5,10 +5,9 @@ import {
 	getEmojiSpriteSheetLayout,
 	getSpriteSheetBackground,
 } from '@app/features/channel/components/emoji_picker/EmojiPickerConstants';
-import type {Channel} from '@app/features/channel/models/Channel';
-import * as EmojiPickerCommands from '@app/features/emoji/commands/EmojiPickerCommands';
+import EmojiPicker, {getEmojiUsageKey} from '@app/features/emoji/state/EmojiPicker';
 import type {FlatEmoji} from '@app/features/emoji/types/EmojiTypes';
-import {checkEmojiAvailability} from '@app/features/expressions/utils/ExpressionPermissionUtils';
+import type {AvailabilityCheck} from '@app/features/expressions/utils/ExpressionPermissionUtils';
 import {getEmojiDisplayDataWithSkinTone} from '@app/features/expressions/utils/SkinToneUtils';
 import UnicodeEmojis, {EMOJI_SPRITES} from '@app/features/expressions/utils/UnicodeEmojis';
 import {loadImage} from '@app/features/messaging/utils/ImageCacheUtils';
@@ -17,7 +16,6 @@ import {EmojiContextMenuItems} from '@app/features/ui/action_menu/items/EmojiCon
 import * as ContextMenuCommands from '@app/features/ui/commands/ContextMenuCommands';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import {isFirefoxBrowser} from '@app/features/ui/utils/NativeUtils';
-import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
 import React, {useEffect, useImperativeHandle, useMemo, useRef} from 'react';
 
@@ -83,10 +81,11 @@ interface EmojiRendererProps {
 	handleHover: (emoji: FlatEmoji | null) => void;
 	handleSelect: (emoji: FlatEmoji, shiftKey?: boolean) => void;
 	skinTone: string;
-	channel: Channel | null;
+	getAvailability: (emoji: FlatEmoji) => AvailabilityCheck;
 	shouldAnimate: boolean;
 	isHighlighted?: boolean;
 	shouldScrollIntoView?: boolean;
+	id?: string;
 }
 
 export const EmojiRenderer = React.forwardRef<HTMLButtonElement, EmojiRendererProps>(
@@ -96,7 +95,7 @@ export const EmojiRenderer = React.forwardRef<HTMLButtonElement, EmojiRendererPr
 			handleHover,
 			handleSelect,
 			skinTone,
-			channel,
+			getAvailability,
 			shouldAnimate,
 			isHighlighted = false,
 			shouldScrollIntoView = false,
@@ -105,14 +104,13 @@ export const EmojiRenderer = React.forwardRef<HTMLButtonElement, EmojiRendererPr
 		forwardedRef,
 	) => {
 		const emojiRef = useRef<HTMLButtonElement | null>(null);
-		const {i18n} = useLingui();
 		useImperativeHandle(forwardedRef, () => emojiRef.current!);
 		useEffect(() => {
 			if (shouldScrollIntoView && emojiRef.current) {
 				emojiRef.current.scrollIntoView({block: 'nearest', inline: 'nearest'});
 			}
 		}, [shouldScrollIntoView]);
-		const availability = checkEmojiAvailability(i18n, emoji, channel);
+		const availability = getAvailability(emoji);
 		const customEmojiUrl = useMemo(
 			() =>
 				emoji.id
@@ -135,7 +133,7 @@ export const EmojiRenderer = React.forwardRef<HTMLButtonElement, EmojiRendererPr
 			if (e.altKey) {
 				e.preventDefault();
 				e.stopPropagation();
-				EmojiPickerCommands.toggleFavorite(emoji);
+				EmojiPicker.toggleFavorite(getEmojiUsageKey(emoji));
 				return;
 			}
 			handleSelect(emoji, e.shiftKey);
@@ -169,9 +167,10 @@ export const EmojiRenderer = React.forwardRef<HTMLButtonElement, EmojiRendererPr
 						onClick={handleClick}
 						onContextMenu={handleContextMenu}
 						className={className}
+						aria-label={emoji.displayName ?? emoji.name}
 						aria-disabled={isDisabled}
 						aria-selected={isHighlighted}
-						role="option"
+						role="gridcell"
 						data-flx="channel.emoji-picker.emoji-renderer.render-button.option.click.button"
 						{...props}
 					>

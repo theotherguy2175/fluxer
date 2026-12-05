@@ -2,7 +2,7 @@
 
 import {Logger} from '@app/features/platform/utils/AppLogger';
 import {getActivePortalHost, type PortalHostElement} from '@app/features/ui/overlay/PortalHostContext';
-import type {ModalRender} from '@app/features/ui/state/ModalRender';
+import type {ModalRender, ModalType} from '@app/features/ui/state/ModalRender';
 import Toast from '@app/features/ui/state/Toast';
 import {shouldRestoreFocusToTarget} from '@app/features/ui/utils/PointerActivationFocus';
 import {i18n} from '@lingui/core';
@@ -15,6 +15,17 @@ const HAVING_FUN_DESCRIPTOR = msg({
 	comment: 'Friendly tagline shown on a Fluxer-branded button or upsell.',
 });
 const logger = new Logger('Modal');
+const MAX_INERT_FOCUS_RETRY_FRAMES = 120;
+const FOCUS_RETURN_LIST_ITEM_SELECTOR = '[role="article"][id]';
+
+function getFocusReturnFallbackIds(target: HTMLElement | null): ReadonlyArray<string> {
+	if (!target?.id) return [];
+	const list = target.matches(FOCUS_RETURN_LIST_ITEM_SELECTOR) ? target.closest('[role="list"]') : null;
+	if (!list) return [target.id];
+	const items = Array.from(list.querySelectorAll<HTMLElement>(FOCUS_RETURN_LIST_ITEM_SELECTOR));
+	const index = items.indexOf(target);
+	return [target, items[index + 1], items[index - 1]].flatMap((item) => (item?.id ? [item.id] : []));
+}
 
 type KeyboardModeStateResolver = () => boolean;
 type KeyboardModeRestoreCallback = (showIntro: boolean) => void;
@@ -30,21 +41,12 @@ export function registerKeyboardModeRestoreCallback(callback: KeyboardModeRestor
 	keyboardModeRestoreCallback = callback;
 }
 
-const BASE_Z_INDEX = 10000;
-const Z_INDEX_INCREMENT = 2;
-
-export function getZIndexForStack(stackIndex: number): number {
-	return BASE_Z_INDEX + stackIndex * Z_INDEX_INCREMENT;
-}
-
-export function getBackdropZIndexForStack(stackIndex: number): number {
-	return BASE_Z_INDEX + stackIndex * Z_INDEX_INCREMENT - 1;
-}
-
 interface ModalEntry {
 	modal: ModalRender;
+	modalType: ModalType | undefined;
 	key: string;
 	focusReturnTarget: HTMLElement | null;
+	focusReturnFallbackIds: ReadonlyArray<string>;
 	keyboardModeEnabled: boolean;
 	restoreFocusOnClose: boolean;
 	isBackground: boolean;
@@ -82,8 +84,10 @@ class ModalState {
 		const restoreFocusOnClose = shouldRestoreFocusToTarget(focusReturnTarget, keyboardModeEnabled);
 		this.modals.push({
 			modal,
+			modalType: modal.modalType,
 			key: key.toString(),
 			focusReturnTarget: restoreFocusOnClose ? focusReturnTarget : null,
+			focusReturnFallbackIds: restoreFocusOnClose ? getFocusReturnFallbackIds(focusReturnTarget) : [],
 			keyboardModeEnabled,
 			restoreFocusOnClose,
 			isBackground,
@@ -125,9 +129,11 @@ class ModalState {
 		const shouldUpdateOwner = options?.forceMainWindow === true || (options ? 'portalHost' in options : false);
 		const portalHost = shouldUpdateOwner && options ? this.resolvePortalHost(options) : existingModal.portalHost;
 		const ownerDocument = shouldUpdateOwner ? this.resolveOwnerDocument(portalHost) : existingModal.ownerDocument;
+		const nextModal = updater(existingModal.modal);
 		this.modals[modalIndex] = {
 			...existingModal,
-			modal: updater(existingModal.modal),
+			modal: nextModal,
+			modalType: nextModal.modalType ?? existingModal.modalType,
 			isBackground: options?.isBackground ?? existingModal.isBackground,
 			ownerDocument,
 			portalHost,
@@ -160,7 +166,7 @@ class ModalState {
 		}
 		if (removed && wasTopmost) {
 			logger.debug(`Modal.pop restoring focus topmost=${wasTopmost} keyboardMode=${removed.keyboardModeEnabled}`);
-			this.scheduleFocus(removed.focusReturnTarget, removed.keyboardModeEnabled);
+			this.scheduleFocus(removed);
 		}
 	}
 
@@ -168,7 +174,7 @@ class ModalState {
 		const lastModal = this.modals.at(-1);
 		this.modals = [];
 		if (lastModal) {
-			this.scheduleFocus(lastModal.focusReturnTarget, lastModal.keyboardModeEnabled);
+			this.scheduleFocus(lastModal);
 		}
 	}
 
@@ -182,12 +188,24 @@ class ModalState {
 		const [removed] = this.modals.splice(modalIndex, 1);
 		if (removed && wasTopmost) {
 			logger.debug(`Modal.popByType restoring focus topmost=${wasTopmost} keyboardMode=${removed.keyboardModeEnabled}`);
-			this.scheduleFocus(removed.focusReturnTarget, removed.keyboardModeEnabled);
+			this.scheduleFocus(removed);
 		}
 	}
 
-	get orderedModals(): Array<ModalWithStackInfo> {
-		return this.getOrderedModals(document);
+	popByModalType(modalType: ModalType, ownerDocument?: Document): void {
+		const modalIndex = this.modals.findLastIndex((modal) => {
+			if (ownerDocument && modal.ownerDocument !== ownerDocument) return false;
+			return modal.modalType === modalType;
+		});
+		if (modalIndex === -1) return;
+		const wasTopmost = modalIndex === this.modals.length - 1;
+		const [removed] = this.modals.splice(modalIndex, 1);
+		if (removed && wasTopmost) {
+			logger.debug(
+				`Modal.popByModalType restoring focus topmost=${wasTopmost} keyboardMode=${removed.keyboardModeEnabled}`,
+			);
+			this.scheduleFocus(removed);
+		}
 	}
 
 	getOrderedModals(ownerDocument: Document = document): Array<ModalWithStackInfo> {
@@ -221,6 +239,13 @@ class ModalState {
 
 	hasModal(key: string): boolean {
 		return this.modals.some((modal) => modal.key === key);
+	}
+
+	hasModalOfModalType(modalType: ModalType, ownerDocument?: Document): boolean {
+		return this.modals.some((modal) => {
+			if (ownerDocument && modal.ownerDocument !== ownerDocument) return false;
+			return modal.modalType === modalType;
+		});
 	}
 
 	hasModalOfType<T>(component: React.ComponentType<T>, ownerDocument?: Document): boolean {
@@ -260,26 +285,53 @@ class ModalState {
 		return active instanceof HTMLElement ? active : null;
 	}
 
-	private scheduleFocus(target: HTMLElement | null, keyboardModeEnabled: boolean): void {
-		logger.debug(`Modal.scheduleFocus target=${target ? target.tagName : 'null'} keyboardMode=${keyboardModeEnabled}`);
-		if (!target) return;
-		queueMicrotask(() => {
-			if (!target.isConnected) {
-				logger.debug('Modal.scheduleFocus aborted: target disconnected');
+	private scheduleFocus({focusReturnTarget, focusReturnFallbackIds, keyboardModeEnabled}: ModalEntry): void {
+		logger.debug(
+			`Modal.scheduleFocus target=${focusReturnTarget ? focusReturnTarget.tagName : 'null'} keyboardMode=${keyboardModeEnabled}`,
+		);
+		if (!focusReturnTarget) return;
+		const resolveTarget = (): HTMLElement | null => {
+			if (focusReturnTarget.isConnected) return focusReturnTarget;
+			for (const id of focusReturnFallbackIds) {
+				const element = focusReturnTarget.ownerDocument.getElementById(id);
+				if (element instanceof HTMLElement) return element;
+			}
+			return null;
+		};
+		queueMicrotask(() => this.restoreFocus(resolveTarget, keyboardModeEnabled, 0));
+	}
+
+	private restoreFocus(resolveTarget: () => HTMLElement | null, keyboardModeEnabled: boolean, frame: number): void {
+		const target = resolveTarget();
+		if (target == null) {
+			logger.debug('Modal.scheduleFocus aborted: target disconnected');
+			return;
+		}
+		if (target.closest('[inert]') != null) {
+			if (frame >= MAX_INERT_FOCUS_RETRY_FRAMES) {
+				logger.debug('Modal.scheduleFocus aborted: target stayed inert');
 				return;
 			}
-			try {
-				target.focus({preventScroll: true});
-				logger.debug('Modal.scheduleFocus applied focus to target');
-			} catch (error) {
-				logger.error('Modal.scheduleFocus failed to focus target', error as Error);
-				return;
-			}
-			if (keyboardModeEnabled && keyboardModeRestoreCallback) {
-				logger.debug('Modal.scheduleFocus re-entering keyboard mode');
-				keyboardModeRestoreCallback(false);
-			}
-		});
+			const view = target.ownerDocument.defaultView ?? window;
+			view.requestAnimationFrame(() => this.restoreFocus(resolveTarget, keyboardModeEnabled, frame + 1));
+			return;
+		}
+		const active = target.ownerDocument.activeElement;
+		if (frame > 0 && active != null && active !== target.ownerDocument.body && active !== target) {
+			logger.debug('Modal.scheduleFocus skipped: focus already moved');
+			return;
+		}
+		try {
+			target.focus({preventScroll: true});
+			logger.debug('Modal.scheduleFocus applied focus to target');
+		} catch (error) {
+			logger.error('Modal.scheduleFocus failed to focus target', error as Error);
+			return;
+		}
+		if (keyboardModeEnabled && keyboardModeRestoreCallback) {
+			logger.debug('Modal.scheduleFocus re-entering keyboard mode');
+			keyboardModeRestoreCallback(false);
+		}
 	}
 }
 

@@ -36,7 +36,7 @@ export type ProfileGuildMembership =
 			roles: ReadonlyArray<GuildRole>;
 	  };
 
-export const GLOBAL_PROFILE_MEMBERSHIP: ProfileGuildMembership = Object.freeze({
+const GLOBAL_PROFILE_MEMBERSHIP: ProfileGuildMembership = Object.freeze({
 	kind: 'global',
 	guildId: null,
 	guild: null,
@@ -78,7 +78,7 @@ export function resolveProfileGuildMembership(
 		guildId,
 		guild,
 		member,
-		roles: member.getSortedRoles(),
+		roles: member.getDisplayRoles(),
 	};
 }
 
@@ -90,7 +90,7 @@ export function getProfileMembershipDisplayName(
 	if (membership.kind === 'guildMember') {
 		return NicknameUtils.formatNameForStreamerMode(membership.member.nick ?? user.displayName);
 	}
-	return NicknameUtils.getNickname(user, fallbackGuildId);
+	return NicknameUtils.getNickname(user, fallbackGuildId ?? null);
 }
 
 export function toProfileDisplayContext({

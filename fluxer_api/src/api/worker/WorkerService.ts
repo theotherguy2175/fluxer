@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type {ISnowflakeService} from '@app/api/infrastructure/ISnowflakeService';
-import type {IJobLedgerRepository} from '@app/api/jobs/IJobLedgerRepository';
+import type {JobLedgerRepository} from '@app/api/jobs/JobLedgerRepository';
 import {Logger} from '@app/api/Logger';
 import type {JetStreamWorkerQueue} from '@app/api/worker/JetStreamWorkerQueue';
 import {findLaneForTask, type WorkerTaskName} from '@app/api/worker/WorkerLaneConfig';
@@ -12,9 +12,9 @@ import type {WorkerJobOptions, WorkerJobPayload} from '@pkgs/worker/src/contract
 export class WorkerService implements IWorkerService<WorkerTaskName> {
 	private readonly queue: JetStreamWorkerQueue;
 	private readonly snowflake: ISnowflakeService;
-	private readonly ledger: IJobLedgerRepository;
+	private readonly ledger: JobLedgerRepository;
 
-	constructor(queue: JetStreamWorkerQueue, snowflake: ISnowflakeService, ledger: IJobLedgerRepository) {
+	constructor(queue: JetStreamWorkerQueue, snowflake: ISnowflakeService, ledger: JobLedgerRepository) {
 		this.queue = queue;
 		this.snowflake = snowflake;
 		this.ledger = ledger;
@@ -52,8 +52,6 @@ export class WorkerService implements IWorkerService<WorkerTaskName> {
 		try {
 			const {seq, duplicate} = await this.queue.enqueue(taskType, enrichedPayload, {
 				...(options?.runAt !== undefined && {runAt: options.runAt}),
-				...(options?.maxAttempts !== undefined && {maxAttempts: options.maxAttempts}),
-				...(options?.priority !== undefined && {priority: options.priority}),
 				...(options?.jobKey !== undefined && {jobKey: options.jobKey}),
 			});
 			if (ledgerCreatedAt !== null && duplicate) {
@@ -77,7 +75,7 @@ export class WorkerService implements IWorkerService<WorkerTaskName> {
 				Logger.warn({taskType, jobId: jobId.toString()}, 'Jobs stream is at its limit, shedding job');
 				throw error;
 			}
-			Logger.error({error, taskType, payload}, 'Failed to queue job');
+			Logger.error({error, taskType, jobId: jobId.toString()}, 'Failed to queue job');
 			throw error;
 		}
 	}
@@ -88,9 +86,5 @@ export class WorkerService implements IWorkerService<WorkerTaskName> {
 		if (job.status !== 'queued' && job.status !== 'running') return false;
 		await this.ledger.requestCancel(jobId);
 		return true;
-	}
-
-	async retryDeadLetterJob(_jobId: bigint): Promise<boolean> {
-		return false;
 	}
 }

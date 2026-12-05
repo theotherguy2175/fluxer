@@ -15,14 +15,25 @@ import {
 } from '@app/api/user/repositories/account/crud/UserEmailOwnershipRepository';
 import {UserIndexRepository} from '@app/api/user/repositories/account/crud/UserIndexRepository';
 import {UserSearchRepository} from '@app/api/user/repositories/account/crud/UserSearchRepository';
-import {UserLookupRepository} from '@app/api/user/repositories/account/UserLookupRepository';
-import type {UserDeletionScheduleUpdate} from '@app/api/user/repositories/IUserAccountRepository';
-import {
-	extractPremiumFlagsFromLegacyUserFlags,
-	LEGACY_DEAD_USER_FLAGS_MASK,
-	LEGACY_PREMIUM_FLAGS_MASK,
-} from '@fluxer/constants/src/UserConstants';
+import {ValidationErrorCodes} from '@fluxer/constants/src/ValidationErrorCodes';
+import {InputValidationError} from '@fluxer/errors/src/domains/core/InputValidationError';
 import type {IKVProvider} from '@pkgs/kv_client/src/IKVProvider';
+
+export interface UserDeletionScheduleUpdate {
+	pending_deletion_at: Date | null;
+	flags?: bigint;
+	deletion_reason_code?: number | null;
+	deletion_public_reason?: string | null;
+	deletion_audit_log_reason?: string | null;
+	deletion_scheduled_by?: UserID | null;
+	deletion_scheduled_at?: Date | null;
+	temp_banned_until?: Date | null;
+	enforcement_decision_id?: bigint | null;
+	first_refund_at?: Date | null;
+	pending_bulk_message_deletion_at?: Date | null;
+	pending_bulk_message_deletion_channel_count?: number | null;
+	pending_bulk_message_deletion_message_count?: number | null;
+}
 
 const USER_FLAGS_WRITE_ATTEMPTS = 3;
 
@@ -31,14 +42,12 @@ export class UserAccountRepository {
 	private emailOwnershipRepo: UserEmailOwnershipRepository;
 	private indexRepo: UserIndexRepository;
 	private searchRepo: UserSearchRepository;
-	private lookupRepo: UserLookupRepository;
 
 	constructor(kv: IKVProvider) {
 		this.dataRepo = new UserDataRepository();
 		this.emailOwnershipRepo = new UserEmailOwnershipRepository((userId: UserID) => this.findUnique(userId), kv);
 		this.indexRepo = new UserIndexRepository();
 		this.searchRepo = new UserSearchRepository();
-		this.lookupRepo = new UserLookupRepository((userId: UserID) => this.findUnique(userId), this.emailOwnershipRepo);
 	}
 
 	async create(data: UserRow): Promise<User> {
@@ -51,10 +60,6 @@ export class UserAccountRepository {
 
 	async findUniqueAssert(userId: UserID): Promise<User> {
 		return this.dataRepo.findUniqueAssert(userId);
-	}
-
-	async listAllUsersPaginated(limit: number, lastUserId?: UserID): Promise<Array<User>> {
-		return this.dataRepo.listAllUsersPaginated(limit, lastUserId);
 	}
 
 	async scanAllUsersPage(
@@ -76,7 +81,6 @@ export class UserAccountRepository {
 		if (oldData === undefined) {
 			oldData = (await this.findUnique(userId))?.toRow() ?? null;
 		}
-		this.applyPremiumFlagsMigration(data, oldData);
 		const claimedNewEmail = this.didEmailChange(oldData, data);
 		let emailClaim: EmailClaimReservation | null = null;
 		if (claimedNewEmail && data.email) {
@@ -92,10 +96,10 @@ export class UserAccountRepository {
 			const updatedData = result.updatedData;
 			const previousData = result.previousData;
 			const updatedUser = new User(updatedData);
-			await this.emailOwnershipRepo.finalizeEmailClaim(emailClaim);
+			await this.finalizeEmailClaimOrRevert(emailClaim, userId, previousData);
 			await this.releasePreviousEmailIfChanged(previousData, updatedData);
 			await this.indexRepo.syncIndices(updatedData, previousData);
-			await this.searchRepo.indexUser(updatedUser);
+			this.searchRepo.indexUser(updatedUser);
 			return updatedUser;
 		} catch (error) {
 			if (!dataCommitted && emailClaim) {
@@ -115,10 +119,18 @@ export class UserAccountRepository {
 	}
 
 	async compareAndSetFlags(user: User, flags: bigint): Promise<User | null> {
-		const result = await this.dataRepo.compareAndSetFlags(user, flags & ~LEGACY_DEAD_USER_FLAGS_MASK);
+		const result = await this.dataRepo.compareAndSetFlags(user, flags);
 		if (!result) return null;
 		const updatedUser = new User(result.updatedData);
-		await this.searchRepo.updateUser(updatedUser);
+		this.searchRepo.updateUser(updatedUser);
+		return updatedUser;
+	}
+
+	async compareAndClearSuspension(user: User, flags: bigint): Promise<User | null> {
+		const result = await this.dataRepo.compareAndClearSuspension(user, flags);
+		if (!result) return null;
+		const updatedUser = new User(result.updatedData);
+		this.searchRepo.updateUser(updatedUser);
 		return updatedUser;
 	}
 
@@ -156,7 +168,8 @@ export class UserAccountRepository {
 	}
 
 	async completeDeletion(user: User): Promise<void> {
-		await this.dataRepo.patchDeletion(user, {pending_deletion_at: Db.clear()}, 'complete');
+		const {updatedData} = await this.dataRepo.patchDeletion(user, {pending_deletion_at: Db.clear()}, 'complete');
+		this.searchRepo.updateUser(new User(updatedData));
 	}
 
 	private async patchAccount(
@@ -169,7 +182,6 @@ export class UserAccountRepository {
 			const existingUser = await this.findUniqueAssert(userId);
 			oldData = existingUser.toRow();
 		}
-		patchData = this.migratePremiumFlagsInPatch(patchData, oldData);
 		const userPatch: Record<string, DbOp<unknown>> = {};
 		for (const [key, value] of Object.entries(patchData)) {
 			if (key === 'user_id' || value === undefined) continue;
@@ -199,12 +211,16 @@ export class UserAccountRepository {
 			const updatedData = result.updatedData;
 			const previousData = result.previousData;
 			const updatedUser = new User(updatedData);
-			await this.emailOwnershipRepo.finalizeEmailClaim(emailClaim);
+			await this.finalizeEmailClaimOrRevert(emailClaim, userId, previousData);
 			await this.releasePreviousEmailIfChanged(previousData, updatedData);
 			if (deletionTransition !== 'anonymise') {
-				await this.indexRepo.syncIndices(updatedData, previousData);
+				await this.indexRepo.syncIndices(
+					updatedData,
+					previousData,
+					new Set(Object.keys(userPatch) as Array<keyof UserRow>),
+				);
 			}
-			await this.searchRepo.updateUser(updatedUser);
+			this.searchRepo.updateUser(updatedUser);
 			return updatedUser;
 		} catch (error) {
 			if (!dataCommitted && emailClaim) {
@@ -212,6 +228,16 @@ export class UserAccountRepository {
 			}
 			throw error;
 		}
+	}
+
+	private async finalizeEmailClaimOrRevert(
+		emailClaim: EmailClaimReservation | null,
+		userId: UserID,
+		previousData: UserRow | null,
+	): Promise<void> {
+		if (await this.emailOwnershipRepo.finalizeEmailClaim(emailClaim)) return;
+		await this.dataRepo.patchUser(userId, {email: previousData?.email ? Db.set(previousData.email) : Db.clear()});
+		throw InputValidationError.fromCode('email', ValidationErrorCodes.EMAIL_ALREADY_IN_USE);
 	}
 
 	async deleteUserSecondaryIndices(userId: UserID): Promise<void> {
@@ -225,12 +251,13 @@ export class UserAccountRepository {
 			user.stripeCustomerId,
 			user.stripeSubscriptionId,
 			user.lastActiveIp,
+			user.acls,
 		);
 	}
 
 	async updateLastActiveAt(params: {userId: UserID; lastActiveAt: Date; lastActiveIp?: string}): Promise<void> {
 		const activityUpdate = await this.dataRepo.updateLastActiveAt(params);
-		if (params.lastActiveIp !== undefined) {
+		if (activityUpdate && !activityUpdate.isBot && params.lastActiveIp !== undefined) {
 			await this.indexRepo.updateLastActiveIpIndex(
 				params.userId,
 				activityUpdate.updatedData.last_active_ip ?? params.lastActiveIp,
@@ -252,56 +279,12 @@ export class UserAccountRepository {
 		updates: {
 			premiumWillCancel: boolean;
 			computedPremiumUntil: Date | null;
+			periodStart: Date | null;
 		},
 	): Promise<{
 		finalVersion: number | null;
 	}> {
 		return this.dataRepo.updateSubscriptionStatus(userId, updates);
-	}
-
-	async listUserIdsByLastActiveIp(
-		lastActiveIp: string,
-		limit: number,
-		offset: number,
-	): Promise<{
-		userIds: Array<UserID>;
-		total: number;
-	}> {
-		return this.lookupRepo.listUserIdsByLastActiveIp(lastActiveIp, limit, offset);
-	}
-
-	private applyPremiumFlagsMigration(data: UserRow, oldData: UserRow | null | undefined): void {
-		const rawFlags = data.flags ?? 0n;
-		const legacyPremiumBits = extractPremiumFlagsFromLegacyUserFlags(rawFlags);
-		const sanitizedFlags = rawFlags & ~LEGACY_PREMIUM_FLAGS_MASK & ~LEGACY_DEAD_USER_FLAGS_MASK;
-		if (sanitizedFlags !== rawFlags) {
-			data.flags = sanitizedFlags;
-		}
-		if (legacyPremiumBits !== 0) {
-			const basePremiumFlags = data.premium_flags ?? oldData?.premium_flags ?? 0;
-			data.premium_flags = basePremiumFlags | legacyPremiumBits;
-		}
-	}
-
-	private migratePremiumFlagsInPatch(patchData: Partial<UserRow>, oldData: UserRow): Partial<UserRow> {
-		const oldRawFlags = oldData.flags ?? 0n;
-		const oldLegacyPremiumBits = extractPremiumFlagsFromLegacyUserFlags(oldRawFlags);
-		const flagsInPatch = patchData.flags;
-		let migratedPatch = patchData;
-		if (flagsInPatch !== undefined && flagsInPatch !== null) {
-			const inboundLegacyPremium = extractPremiumFlagsFromLegacyUserFlags(flagsInPatch);
-			const sanitizedFlags = flagsInPatch & ~LEGACY_PREMIUM_FLAGS_MASK & ~LEGACY_DEAD_USER_FLAGS_MASK;
-			migratedPatch = {...patchData, flags: sanitizedFlags};
-			if (inboundLegacyPremium !== 0) {
-				const basePremiumFlags = patchData.premium_flags ?? oldData.premium_flags ?? 0;
-				migratedPatch.premium_flags = basePremiumFlags | inboundLegacyPremium;
-			}
-		} else if (oldLegacyPremiumBits !== 0) {
-			migratedPatch = {...patchData, flags: oldRawFlags & ~LEGACY_PREMIUM_FLAGS_MASK & ~LEGACY_DEAD_USER_FLAGS_MASK};
-			const basePremiumFlags = patchData.premium_flags ?? oldData.premium_flags ?? 0;
-			migratedPatch.premium_flags = basePremiumFlags | oldLegacyPremiumBits;
-		}
-		return migratedPatch;
 	}
 
 	private didEmailChange(oldData: Pick<UserRow, 'email'> | null | undefined, newData: Pick<UserRow, 'email'>): boolean {

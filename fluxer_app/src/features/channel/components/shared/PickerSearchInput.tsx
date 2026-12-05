@@ -9,13 +9,14 @@ import QuickSwitcher from '@app/features/search/state/QuickSwitcher';
 import {remFromPx} from '@app/features/theme/layout/RemFromPx';
 import {Input} from '@app/features/ui/components/form/FormInput';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
+import {ArrowLeftIcon} from '@app/features/ui/icons/DirectionalIcons';
 import ContextMenu from '@app/features/ui/state/ContextMenu';
 import KeyboardMode from '@app/features/ui/state/KeyboardMode';
 import MobileLayout from '@app/features/ui/state/MobileLayout';
 import Modal from '@app/features/ui/state/Modal';
 import {msg} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react/macro';
-import {ArrowLeftIcon, MagnifyingGlassIcon, XIcon} from '@phosphor-icons/react';
+import {MagnifyingGlassIcon, XIcon} from '@phosphor-icons/react';
 import React, {useCallback, useEffect, useRef} from 'react';
 
 const SEARCH_DESCRIPTOR = msg({
@@ -50,7 +51,8 @@ interface PickerSearchInputProps {
 	maxLength?: number;
 	showBackButton?: boolean;
 	onBackButtonClick?: () => void;
-	rightCustomElement?: React.ReactNode;
+	controlsId?: string;
+	activeDescendantId?: string;
 }
 
 const assignRef = <T,>(ref: React.Ref<T> | null | undefined, value: T | null) => {
@@ -72,7 +74,8 @@ export const PickerSearchInput = React.forwardRef<HTMLInputElement, PickerSearch
 			maxLength = 100,
 			showBackButton = false,
 			onBackButtonClick,
-			rightCustomElement,
+			controlsId,
+			activeDescendantId,
 		},
 		forwardedRef,
 	) => {
@@ -183,6 +186,11 @@ export const PickerSearchInput = React.forwardRef<HTMLInputElement, PickerSearch
 					onChange={handleChange}
 					onKeyDown={onKeyDown}
 					maxLength={maxLength}
+					role={controlsId ? 'combobox' : undefined}
+					aria-expanded={controlsId ? true : undefined}
+					aria-autocomplete={controlsId ? 'list' : undefined}
+					aria-controls={controlsId}
+					aria-activedescendant={controlsId ? activeDescendantId : undefined}
 					className={styles.searchInput}
 					data-autofocus=""
 					leftIcon={
@@ -197,7 +205,6 @@ export const PickerSearchInput = React.forwardRef<HTMLInputElement, PickerSearch
 							className={styles.rightElementContainer}
 							data-flx="channel.picker-search-input.right-element-container"
 						>
-							{rightCustomElement}
 							{value ? (
 								<button
 									type="button"

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {EmptySlate} from '@app/features/app/components/dialogs/shared/EmptySlate';
+import {StatusSlate} from '@app/features/app/components/dialogs/shared/StatusSlate';
 import {
 	AUDIT_LOG_ACTIONS,
 	AUDIT_LOG_TARGET_TYPES,
 	type AuditLogTargetType,
 	getTranslatedAuditLogActions,
+	THREAD_AUDIT_LOG_ACTIONS,
 } from '@app/features/app/config/AuditLogConstants';
+import {ChannelIcon} from '@app/features/channel/components/ChannelIcon';
 import Emoji from '@app/features/emoji/state/Emoji';
 import EmojiSticker from '@app/features/emoji/state/EmojiSticker';
 import * as GuildCommands from '@app/features/guild/commands/GuildCommands';
@@ -32,7 +34,8 @@ import {TRY_AGAIN_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescri
 import GuildMembers from '@app/features/member/state/GuildMembers';
 import {Logger} from '@app/features/platform/utils/AppLogger';
 import {remFromPx} from '@app/features/theme/layout/RemFromPx';
-import {Button} from '@app/features/ui/button/Button';
+import {ingestSearchThreads} from '@app/features/threads/commands/ThreadCommands';
+import ThreadGuilds from '@app/features/threads/state/ThreadGuilds';
 import {Avatar} from '@app/features/ui/components/Avatar';
 import {Combobox, type ComboboxOption} from '@app/features/ui/components/form/FormCombobox';
 import {MockAvatar} from '@app/features/ui/components/MockAvatar';
@@ -40,6 +43,7 @@ import {Spinner} from '@app/features/ui/components/Spinner';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import Users from '@app/features/user/state/Users';
 import {AuditLogActionType} from '@fluxer/constants/src/AuditLogActionType';
+import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
 import type {GuildAuditLogEntryResponse} from '@fluxer/schema/src/domains/guild/GuildAuditLogSchemas';
 import {msg} from '@lingui/core/macro';
 import {Trans, useLingui} from '@lingui/react/macro';
@@ -52,7 +56,6 @@ import {
 	DotIcon,
 	FunnelSimpleIcon,
 	GearIcon,
-	HashIcon,
 	LinkIcon,
 	MinusIcon,
 	PencilSimpleIcon,
@@ -121,14 +124,27 @@ const UNABLE_TO_LOAD_ACTIVITY_LOGS_DESCRIPTOR = msg({
 type IconComponent = React.ComponentType<{size?: number | string; weight?: IconWeight; className?: string}>;
 
 const logger = new Logger('GuildAuditLogTab');
+const channelTypeGlyph =
+	(type: number): IconComponent =>
+	({size, className}) => (
+		<ChannelIcon
+			channel={{type}}
+			size={size}
+			className={className}
+			data-flx="guild.guild-tabs.guild-audit-log-tab.channel-type-glyph.channel-icon"
+		/>
+	);
+const ChannelTypeGlyph = channelTypeGlyph(ChannelTypes.GUILD_TEXT);
+const StageTypeGlyph = channelTypeGlyph(ChannelTypes.GUILD_STAGE_VOICE);
+const ThreadTypeGlyph = channelTypeGlyph(ChannelTypes.PUBLIC_THREAD);
 const actionIconMap: Partial<Record<AuditLogActionType, IconComponent>> = {
 	[AuditLogActionType.GUILD_UPDATE]: GearIcon,
-	[AuditLogActionType.CHANNEL_CREATE]: HashIcon,
-	[AuditLogActionType.CHANNEL_UPDATE]: HashIcon,
-	[AuditLogActionType.CHANNEL_DELETE]: HashIcon,
-	[AuditLogActionType.CHANNEL_OVERWRITE_CREATE]: HashIcon,
-	[AuditLogActionType.CHANNEL_OVERWRITE_UPDATE]: HashIcon,
-	[AuditLogActionType.CHANNEL_OVERWRITE_DELETE]: HashIcon,
+	[AuditLogActionType.CHANNEL_CREATE]: ChannelTypeGlyph,
+	[AuditLogActionType.CHANNEL_UPDATE]: ChannelTypeGlyph,
+	[AuditLogActionType.CHANNEL_DELETE]: ChannelTypeGlyph,
+	[AuditLogActionType.CHANNEL_OVERWRITE_CREATE]: ChannelTypeGlyph,
+	[AuditLogActionType.CHANNEL_OVERWRITE_UPDATE]: ChannelTypeGlyph,
+	[AuditLogActionType.CHANNEL_OVERWRITE_DELETE]: ChannelTypeGlyph,
 	[AuditLogActionType.MEMBER_KICK]: UserGearIcon,
 	[AuditLogActionType.MEMBER_PRUNE]: UserGearIcon,
 	[AuditLogActionType.MEMBER_BAN_ADD]: UserGearIcon,
@@ -161,12 +177,18 @@ const actionIconMap: Partial<Record<AuditLogActionType, IconComponent>> = {
 	[AuditLogActionType.SOUNDBOARD_SOUND_UPDATE]: SpeakerHighIcon,
 	[AuditLogActionType.SOUNDBOARD_SOUND_DELETE]: SpeakerHighIcon,
 	[AuditLogActionType.POLL_END]: ChartBarIcon,
+	[AuditLogActionType.STAGE_INSTANCE_CREATE]: StageTypeGlyph,
+	[AuditLogActionType.STAGE_INSTANCE_UPDATE]: StageTypeGlyph,
+	[AuditLogActionType.STAGE_INSTANCE_DELETE]: StageTypeGlyph,
+	[AuditLogActionType.THREAD_CREATE]: ThreadTypeGlyph,
+	[AuditLogActionType.THREAD_UPDATE]: ThreadTypeGlyph,
+	[AuditLogActionType.THREAD_DELETE]: ThreadTypeGlyph,
 };
 const targetIconMap: Record<AuditLogTargetType, IconComponent> = {
 	[AUDIT_LOG_TARGET_TYPES.ALL]: BuildingsIcon,
 	[AUDIT_LOG_TARGET_TYPES.GUILD]: GearIcon,
 	[AUDIT_LOG_TARGET_TYPES.MEMBER]: UserGearIcon,
-	[AUDIT_LOG_TARGET_TYPES.CHANNEL]: HashIcon,
+	[AUDIT_LOG_TARGET_TYPES.CHANNEL]: ChannelTypeGlyph,
 	[AUDIT_LOG_TARGET_TYPES.USER]: UserGearIcon,
 	[AUDIT_LOG_TARGET_TYPES.ROLE]: TagIcon,
 	[AUDIT_LOG_TARGET_TYPES.INVITE]: LinkIcon,
@@ -192,7 +214,7 @@ const getActionIcon = (actionType: AuditLogActionType): IconComponent => {
 };
 const getActionOptionIcon = (value: string): IconComponent => {
 	if (!value) return FunnelSimpleIcon;
-	const action = AUDIT_LOG_ACTIONS.find((item) => item.value.toString() === value);
+	const action = [...AUDIT_LOG_ACTIONS, ...THREAD_AUDIT_LOG_ACTIONS].find((item) => item.value.toString() === value);
 	if (!action) return FunnelSimpleIcon;
 	return getActionIcon(action.value);
 };
@@ -242,16 +264,22 @@ const GuildAuditLogTab: React.FC<{guildId: string}> = observer(({guildId}) => {
 		() => [{value: '', label: i18n._(ALL_USERS_DESCRIPTOR)}, ...buildUserOptions(members)],
 		[members, i18n.locale],
 	);
+	const threadsActive = ThreadGuilds.isActive(guildId);
 	const actionOptions = useMemo<Array<ComboboxOption<string>>>(
 		() => [
 			{value: '', label: i18n._(ALL_ACTIONS_DESCRIPTOR)},
-			...getTranslatedAuditLogActions(i18n).map((action) => ({
+			...getTranslatedAuditLogActions(i18n, {includeThreads: threadsActive}).map((action) => ({
 				value: action.value.toString(),
 				label: action.label,
 			})),
 		],
-		[i18n.locale],
+		[i18n.locale, threadsActive],
 	);
+	useEffect(() => {
+		if (!threadsActive && THREAD_AUDIT_LOG_ACTIONS.some((action) => action.value.toString() === selectedAction)) {
+			setSelectedAction('');
+		}
+	}, [threadsActive, selectedAction]);
 	const userComboboxRenderers = useMemo(() => {
 		const renderContent = (option: UserFilterOption) => {
 			if (!option.value) {
@@ -351,6 +379,9 @@ const GuildAuditLogTab: React.FC<{guildId: string}> = observer(({guildId}) => {
 				});
 				const fetchedEntries = response.audit_log_entries;
 				Users.cacheUsers(response.users);
+				if (response.threads) {
+					ingestSearchThreads(response.threads, []);
+				}
 				setWebhookNames((current) => {
 					const merged = reset ? new Map<string, string>() : new Map(current);
 					for (const webhook of response.webhooks) {
@@ -655,7 +686,7 @@ const GuildAuditLogTab: React.FC<{guildId: string}> = observer(({guildId}) => {
 				)}
 				{shouldShowEmptyState && (
 					<div className={styles.emptyState} data-flx="guild.guild-tabs.guild-audit-log-tab.empty-state">
-						<EmptySlate
+						<StatusSlate
 							Icon={ClipboardTextIcon}
 							title={i18n._(NO_LOGS_YET_DESCRIPTOR)}
 							description={i18n._(MODERATION_ACTIONS_AND_COMMUNITY_CHANGES_WILL_APPEAR_HERE_DESCRIPTOR)}
@@ -665,21 +696,15 @@ const GuildAuditLogTab: React.FC<{guildId: string}> = observer(({guildId}) => {
 				)}
 				{!isLoading && shouldShowErrorState && (
 					<div className={styles.errorState} data-flx="guild.guild-tabs.guild-audit-log-tab.error-state">
-						<EmptySlate
+						<StatusSlate
 							Icon={WarningCircleIcon}
 							title={i18n._(UNABLE_TO_LOAD_ACTIVITY_LOGS_DESCRIPTOR)}
 							description={errorDescription}
+							actions={[
+								{text: i18n._(TRY_AGAIN_DESCRIPTOR), onClick: () => loadLogs({reset: true}), variant: 'secondary'},
+							]}
 							data-flx="guild.guild-tabs.guild-audit-log-tab.empty-slate--2"
 						/>
-						<div className={styles.statusActions} data-flx="guild.guild-tabs.guild-audit-log-tab.status-actions">
-							<Button
-								variant="secondary"
-								onClick={() => loadLogs({reset: true})}
-								data-flx="guild.guild-tabs.guild-audit-log-tab.button.load-logs"
-							>
-								{i18n._(TRY_AGAIN_DESCRIPTOR)}
-							</Button>
-						</div>
 					</div>
 				)}
 				{hasMore && entries.length > 0 && !shouldShowErrorState && (

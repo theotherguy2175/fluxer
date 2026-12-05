@@ -3,8 +3,9 @@
 import {type ChannelID, createChannelID, createGuildID, type GuildID, type UserID} from '@app/api/BrandedTypes';
 import type {ChannelService} from '@app/api/channel/services/ChannelService';
 import type {StreamPreviewService} from '@app/api/channel/services/StreamPreviewService';
+import type {ThreadViewer} from '@app/api/experiment/ChannelThreadsGate';
 import type {IGatewayService} from '@app/api/infrastructure/IGatewayService';
-import {ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
+import {ChannelTypes, isGuildVoiceLikeChannelType, Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {InvalidChannelTypeError} from '@fluxer/errors/src/domains/channel/InvalidChannelTypeError';
 import {InvalidStreamKeyFormatError} from '@fluxer/errors/src/domains/channel/InvalidStreamKeyFormatError';
 import {InvalidStreamThumbnailPayloadError} from '@fluxer/errors/src/domains/channel/InvalidStreamThumbnailPayloadError';
@@ -77,11 +78,13 @@ export class StreamService {
 
 	private async assertStreamChannelAccess(params: {
 		userId: UserID;
+		viewer: ThreadViewer;
 		channelId: ChannelID;
 		parsedKey: ParsedStreamKey;
-	}): Promise<void> {
+	}): Promise<number> {
 		const channel = await this.channelService.channelData.operations.getChannel({
 			userId: params.userId,
+			viewer: params.viewer,
 			channelId: params.channelId,
 		});
 		if (channel.guildId) {
@@ -91,7 +94,7 @@ export class StreamService {
 			if (params.parsedKey.guildId !== channel.guildId.toString()) {
 				throw new StreamKeyScopeMismatchError();
 			}
-			if (channel.type !== ChannelTypes.GUILD_VOICE) {
+			if (!isGuildVoiceLikeChannelType(channel.type)) {
 				throw new InvalidChannelTypeError();
 			}
 			const hasConnect = await this.gatewayService.checkPermission({
@@ -114,14 +117,16 @@ export class StreamService {
 		if (params.parsedKey.channelId !== params.channelId.toString()) {
 			throw new StreamKeyChannelMismatchError();
 		}
+		return channel.type;
 	}
 
 	private async assertStreamMutationAccess(params: {
 		userId: UserID;
+		viewer: ThreadViewer;
 		channelId: ChannelID;
 		parsedKey: ParsedStreamKey;
 	}): Promise<void> {
-		await this.assertStreamChannelAccess(params);
+		const channelType = await this.assertStreamChannelAccess(params);
 		const guildId = this.getGuildIdFromParsedKeyOrThrow(params.parsedKey);
 		if (guildId !== undefined) {
 			const hasStream = await this.gatewayService.checkPermission({
@@ -137,23 +142,31 @@ export class StreamService {
 		const {voiceStates} = await this.gatewayService.getVoiceStatesForChannel({
 			guildId,
 			channelId: params.channelId,
+			speakersOnly: channelType === ChannelTypes.GUILD_STAGE_VOICE,
 		});
 		const ownsStream = voiceStates.some(
 			(voiceState) =>
 				voiceState.userId === params.userId.toString() &&
 				voiceState.channelId === params.channelId.toString() &&
-				voiceState.connectionId === params.parsedKey.connectionId,
+				voiceState.connectionId === params.parsedKey.connectionId &&
+				voiceState.stageRole !== 'audience',
 		);
 		if (!ownsStream) {
 			throw new AccessDeniedError();
 		}
 	}
 
-	async updateStreamRegion(params: {userId: UserID; streamKey: string; region?: string}): Promise<void> {
+	async updateStreamRegion(params: {
+		userId: UserID;
+		viewer: ThreadViewer;
+		streamKey: string;
+		region?: string;
+	}): Promise<void> {
 		const parsedKey = this.getParsedStreamKeyOrThrow(params.streamKey);
 		const channelId = this.getChannelIdFromParsedKeyOrThrow(parsedKey);
 		await this.assertStreamMutationAccess({
 			userId: params.userId,
+			viewer: params.viewer,
 			channelId,
 			parsedKey,
 		});
@@ -164,14 +177,12 @@ export class StreamService {
 		);
 	}
 
-	async getPreview(params: {userId: UserID; streamKey: string}): Promise<{
-		buffer: Uint8Array;
-		contentType: string;
-	} | null> {
+	async getPreview(params: {userId: UserID; viewer: ThreadViewer; streamKey: string}): Promise<Uint8Array | null> {
 		const parsedKey = this.getParsedStreamKeyOrThrow(params.streamKey);
 		const channelId = this.getChannelIdFromParsedKeyOrThrow(parsedKey);
 		await this.assertStreamChannelAccess({
 			userId: params.userId,
+			viewer: params.viewer,
 			channelId,
 			parsedKey,
 		});
@@ -180,6 +191,7 @@ export class StreamService {
 
 	async uploadPreview(params: {
 		userId: UserID;
+		viewer: ThreadViewer;
 		streamKey: string;
 		channelId: ChannelID;
 		thumbnail: string;
@@ -188,6 +200,7 @@ export class StreamService {
 		const parsedKey = this.getParsedStreamKeyOrThrow(params.streamKey);
 		await this.assertStreamMutationAccess({
 			userId: params.userId,
+			viewer: params.viewer,
 			channelId: params.channelId,
 			parsedKey,
 		});
@@ -206,6 +219,7 @@ export class StreamService {
 
 	async createPreviewUploadUrl(params: {
 		userId: UserID;
+		viewer: ThreadViewer;
 		streamKey: string;
 		channelId: ChannelID;
 		contentType?: string;
@@ -214,6 +228,7 @@ export class StreamService {
 		const parsedKey = this.getParsedStreamKeyOrThrow(params.streamKey);
 		await this.assertStreamMutationAccess({
 			userId: params.userId,
+			viewer: params.viewer,
 			channelId: params.channelId,
 			parsedKey,
 		});
@@ -226,11 +241,12 @@ export class StreamService {
 		});
 	}
 
-	async deletePreview(params: {userId: UserID; streamKey: string}): Promise<void> {
+	async deletePreview(params: {userId: UserID; viewer: ThreadViewer; streamKey: string}): Promise<void> {
 		const parsedKey = this.getParsedStreamKeyOrThrow(params.streamKey);
 		const channelId = this.getChannelIdFromParsedKeyOrThrow(parsedKey);
 		await this.assertStreamMutationAccess({
 			userId: params.userId,
+			viewer: params.viewer,
 			channelId,
 			parsedKey,
 		});

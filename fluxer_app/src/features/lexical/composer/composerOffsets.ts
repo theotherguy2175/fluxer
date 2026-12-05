@@ -47,7 +47,7 @@ export type ComposerInsertPayload =
 	| {kind: 'customEmoji'; emojiId: string; animated: boolean; display: string; wire: string}
 	| {kind: 'standardEmoji'; name: string; surrogate: string; url: string | null; display: string};
 
-function $firstParagraph(): ElementNode {
+export function $firstParagraph(): ElementNode {
 	const root = $getRoot();
 	const first = root.getFirstChild();
 	if (first != null && first.getType() === 'paragraph') {
@@ -84,12 +84,12 @@ export interface ComposerSelectionOffsets {
 	focus: number;
 }
 
-export interface ComposerSelectionWrapperQuery {
+interface ComposerSelectionWrapperQuery {
 	prefix: string;
 	suffix: string;
 }
 
-export interface ComposerSelectionWrapperResult {
+interface ComposerSelectionWrapperResult {
 	offsets: ComposerSelectionOffsets | null;
 	wrapped: Array<boolean>;
 }
@@ -170,10 +170,6 @@ function pointToDisplayOffset(
 	return boundaries[Math.min(Math.max(0, pointOffset), boundaries.length - 1)]!;
 }
 
-export function $getComposerDisplayOffset(): number | null {
-	return $getComposerDisplayOffsetFromLayout($buildDisplayLayout());
-}
-
 function $getComposerDisplayOffsetFromLayout(layout: DisplayLayout): number | null {
 	const selection = $getSelection();
 	if (!$isRangeSelection(selection)) {
@@ -219,6 +215,19 @@ export function $getComposerDropOffset(editor: LexicalEditor, clientX: number, c
 	const selection = $createRangeSelection();
 	selection.applyDOMRange(hit);
 	return displayOffsetOfPoint($buildDisplayLayout(), selection.anchor);
+}
+
+export function $expandComposerSelectionToLines(): void {
+	const layout = $buildDisplayLayout();
+	const offsets = $captureSelectionOffsetsFromLayout(layout);
+	if (offsets == null) {
+		return;
+	}
+	const start = Math.min(offsets.anchor, offsets.focus);
+	const end = Math.max(offsets.anchor, offsets.focus);
+	const lineStart = layout.text.slice(0, start).lastIndexOf('\n') + 1;
+	const lineEnd = layout.text.indexOf('\n', Math.max(start, end - 1));
+	$selectComposerRangeWithLayout(layout, lineStart, lineEnd === -1 ? layout.text.length : lineEnd);
 }
 
 export function $getComposerNodeDisplayStart(node: LexicalNode): number | null {
@@ -541,11 +550,6 @@ function codeBlockPlanFor(
 		return null;
 	}
 	return plan;
-}
-
-export function $isComposerSelectionWrapped(prefix: string, suffix: string): boolean {
-	const wrapped = $queryComposerSelectionWrappers([{prefix, suffix}]).wrapped[0];
-	return wrapped == null ? false : wrapped;
 }
 
 export function $queryComposerSelectionWrappers(

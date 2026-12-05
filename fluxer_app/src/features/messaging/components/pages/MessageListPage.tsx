@@ -11,7 +11,7 @@ import {useMessageListKeyboardNavigation} from '@app/features/messaging/hooks/us
 import {useMessageSelectionCopyForMessages} from '@app/features/messaging/hooks/useMessageSelectionCopy';
 import {NearViewportSurfaceContext} from '@app/features/messaging/hooks/useNearViewport';
 import type {Message} from '@app/features/messaging/models/MessagingMessage';
-import {focusChannelTextareaAfterNavigation} from '@app/features/messaging/utils/ChannelTextareaFocusUtils';
+import {focusMessageAfterJump} from '@app/features/messaging/utils/ChannelTextareaFocusUtils';
 import {goToMessage} from '@app/features/messaging/utils/MessageNavigator';
 import * as RouterUtils from '@app/features/navigation/utils/RouterUtils';
 import {Scroller, type ScrollerHandle} from '@app/features/ui/components/Scroller';
@@ -25,7 +25,7 @@ import type React from 'react';
 import {useCallback, useMemo, useRef} from 'react';
 
 const YOU_VE_REACHED_THE_END_DESCRIPTOR = msg({
-	message: "You've reached the end",
+	message: "You're at the end",
 	comment: 'Label in the message list page.',
 });
 
@@ -37,7 +37,6 @@ interface MessageListPageProps {
 	emptyStateDescription: string;
 	endStateDescription: string;
 	renderActionButtons: (message: Message) => React.ReactNode;
-	renderMissingMessage?: (message: Message) => React.ReactNode;
 	hasMore?: boolean;
 	isLoadingMore?: boolean;
 	onLoadMore?: () => void;
@@ -52,7 +51,6 @@ export const MessageListPage = observer(
 		emptyStateDescription,
 		endStateDescription,
 		renderActionButtons,
-		renderMissingMessage,
 		hasMore = false,
 		isLoadingMore = false,
 		onLoadMore,
@@ -105,9 +103,6 @@ export const MessageListPage = observer(
 								{messages.map((message) => {
 									const channel = Channels.getChannel(message.channelId);
 									if (!channel) {
-										if (renderMissingMessage) {
-											return renderMissingMessage(message);
-										}
 										return null;
 									}
 									return (
@@ -134,7 +129,7 @@ export const MessageListPage = observer(
 															: Routes.dmChannel(channel.id);
 														RouterUtils.transitionTo(path);
 														goToMessage(message.channelId, message.id);
-														focusChannelTextareaAfterNavigation(message.channelId);
+														focusMessageAfterJump(message.channelId, message.id);
 													}}
 													data-flx="messaging.message-list-page.button.transition-to"
 												>

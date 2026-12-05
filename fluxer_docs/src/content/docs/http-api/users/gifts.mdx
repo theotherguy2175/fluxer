@@ -1,98 +1,170 @@
 ---
 # SPDX-License-Identifier: AGPL-3.0-or-later
 title: Gift inventory
-description: Premium gift codes the current account created, and their redemption state.
+description: Premium gift codes the current account bought, their links and claim rules, and whether each was redeemed.
 ---
 
 import RouteHeader from '@/components/RouteHeader.astro';
 
-The gift inventory lists the premium gift codes the current account created, with the redemption state of each. The [Gifts resource](/http-api/gifts/) has public gift lookup and redemption, and the [Billing resource](/http-api/billing/) has gift purchase.
+The gift inventory has the premium gift codes the current account bought.
 
-A self-hosted deployment returns 404 `NOT_FOUND` here unless its [premium mode](/admin-api/instance/#premium-modes) is `mirror`, as [deployment availability](/http-api/deployment-availability/) describes.
-
-A code enters this inventory only through a completed gift checkout with the payment provider. The Admin API records a code it issues against the system account, so that code never appears in any account's inventory.
-
-:::note[A received gift never appears in the inventory]
-Only the account that created a code sees it here.
-:::
-
-:::note[Listing gifts does not clear the unread marker]
-A newly issued code raises `has_unread_gift_inventory` on the [user object](/http-api/users/#user-object). A client clears it by sending `has_unread_gift_inventory` as `false` to [Modify current user](/http-api/users/current-user/#modify-current-user).
-:::
+A new code sets `has_unread_gift_inventory` on the [user object](/http-api/users/#user-object) and adds one to `unread_gift_inventory_count`. To clear both, send `has_unread_gift_inventory: false` to [Modify current user](/http-api/users/current-user/#modify-current-user). Listing gifts doesn't clear them.
 
 ## Gift inventory object
 
-One gift code created by the current account, with its redemption state. A completed checkout yields at most one code even when the payment provider retries its notification.
+One gift code the current account bought. A held gift has no link, and only its owner can [redeem](/http-api/gifts/#redeem-gift) it. Other people claim a shared gift through its link.
 
 ### Structure
 
 | Field | Type | Description |
 | --- | --- | --- |
-| code<sup>1</sup> | string | The code a recipient presents to [Redeem gift](/http-api/gifts/#redeem-gift) |
-| duration_type<sup>2</sup> | string | The [gift duration unit](/http-api/gifts/#gift-duration-units) that `duration_quantity` is measured in |
-| duration_quantity<sup>3</sup> | integer | The number of `duration_type` units the code grants |
-| created_at<sup>4</sup> | ISO8601 timestamp | The time the code was created |
-| created_by<sup>5</sup> | [partial user](/http-api/users/#partial-user-object) object | The account that created the code |
-| redeemed_at?<sup>6</sup> | ?ISO8601 timestamp | The time the code was redeemed, or null while it is unredeemed |
-| redeemed_by?<sup>6</sup> <sup>7</sup> | ?[partial user](/http-api/users/#partial-user-object) object | The account that redeemed the code, or null while it is unredeemed |
+| code | string | The gift's own code, used in the routes on this page |
+| duration_type | string | The [duration unit](/http-api/gifts/#gift-duration-units) of `duration_quantity` |
+| duration_quantity | integer | The number of `duration_type` units the code grants |
+| created_at | ISO8601 timestamp | When the code was created |
+| created_by | [partial user](/http-api/users/#partial-user-object) object | The account that bought the code |
+| redeemed_at? | ?ISO8601 timestamp | When the code was redeemed, or null if it is unredeemed |
+| redeemed_by? | ?[partial user](/http-api/users/#partial-user-object) object | The account that redeemed the code, or null if it is unredeemed |
+| state | string | The [gift share state](#gift-share-states) |
+| share_code<sup>1</sup> | ?string | The code to put in the gift URL, or null when the gift has no working link |
+| link_expires_at | ?ISO8601 timestamp | When the current link stops working, or null when it never does |
+| rules | [gift claim rules](/http-api/gifts/#gift-claim-rules-object) object | Who can claim the gift |
 
-<sup>1</sup> Exactly 32 characters drawn from the uppercase letters, the lowercase letters, and the digits, and unique across every code ever issued
+<sup>1</sup> Build gift URLs from `share_code` only. For a held gift `code` works for nobody but its owner
 
-<sup>2</sup> One of `days`, `weeks`, `months`, or `years`. A purchased code has only `months` or `years`, because a term dividing evenly into years is normalised to years
+## Gift share states
 
-<sup>3</sup> A purchased code always has `1`, because the only gift products are one month and one year. The value `0` means a lifetime grant, and no current operation issues one
-
-<sup>4</sup> The checkout time, which can predate when the code appeared in the inventory
-
-<sup>5</sup> Always the current account
-
-<sup>6</sup> Declared optional by the response schema and always emitted, so an unredeemed code has an explicit null in each
-
-<sup>7</sup> Fluxer substitutes a placeholder partial named `DeletedUser` for a redeemer whose account no longer resolves, so null here always means the code is unredeemed
-
-The object adds the creation time and the redemption identity to what the public [gift object](/http-api/gifts/#gift-object) reports, and has no `redeemed` boolean.
-
-Redeeming a lifetime-quantity code converts the account to lifetime premium and cancels any active recurring subscription.
-
-:::danger[A code is a bearer credential]
-Fluxer records no recipient at issue time, so [redemption](/http-api/gifts/#redeem-gift) binds a code to whichever eligible account presents it first. The inventory returns the full code, and no operation unredeems it. Treat every unredeemed code as a secret.
-:::
-
-### Example
-
-```json
-{
-  "code": "aB3xQ7kR2mW9tL5vN8pY1cD4fH6jS0zE",
-  "duration_type": "months",
-  "duration_quantity": 1,
-  "created_at": "2026-02-11T12:04:33.000Z",
-  "created_by": {"id": "1501314428688998182", "username": "aria", "discriminator": "0042"},
-  "redeemed_at": null,
-  "redeemed_by": null
-}
-```
+| Value | Description |
+| --- | --- |
+| held | The gift has no link and nobody else can claim it |
+| shared | The gift has a working link, or it is an older gift whose own code anyone can redeem |
+| expired | The link has expired. The gift is held again and keeps its claim rules |
+| redeemed | Someone redeemed the gift |
 
 ## List current user gifts
 
 <RouteHeader method="GET" path="/v1/users/@me/gifts" />
 
-Lists the gift codes the current account created, newest first. Returns an array of [gift inventory](#gift-inventory-object) objects on success.
+Returns the gift codes the current account bought, newest first, with no pagination. The list leaves out revoked codes and codes redeemed more than seven days ago.
 
-The listing is not paginated, so it accepts no query parameter and returns no cursor.
+### Headers
 
-An unredeemed code is listed indefinitely. A redeemed code is listed only while its redemption is less than seven days old, so an account whose codes were all redeemed longer ago receives an empty array.
+| Header | Description |
+| --- | --- |
+| X-Fluxer-Capabilities? | Comma-separated client capabilities. Include `gift_links` to get each gift as it is |
 
-A revoked code is omitted at every age. Fluxer revokes a code when a dispute or refund reaches the purchase while the code is still unredeemed, and no route reports the reversal to the buyer. A code already redeemed when the reversal arrived is not revoked, so it stays listed under the seven-day rule while Fluxer recomputes the redeemer's entitlement from their remaining redeemed gifts.
+A client made before gift links builds gift URLs from `code`. So that such a client never shares a code that works only for its owner, a request without `gift_links` changes the list:
 
-A redeemed code that has dropped out of the listing still exists, still resolves through the [Gifts resource](/http-api/gifts/), and is still permanently spent. A revoked code stops resolving through that resource with 404 `UNKNOWN_GIFT_CODE`.
+- Each unredeemed gift that is `held` or `expired` gets a new link that never expires, and keeps its claim rules. The owner's other clients see it as `shared`.
+- `code` holds the gift's `share_code` for every unredeemed gift that has one. The owner can still [redeem](/http-api/gifts/#redeem-gift) a gift through its link, and the claim rules don't apply to them.
 
 ### Response
 
 | Status | Body | Condition |
 | --- | --- | --- |
-| 200 | array[[gift inventory](#gift-inventory-object) object] | The inventory was returned |
-| 404 | [error response](/http-api/#error-response) | The deployment is self-hosted in the `everyone` premium mode and the request returns `NOT_FOUND` |
+| 200 | array[[gift inventory](#gift-inventory-object) object] | The gift codes were returned |
+| 404 | [error response](/http-api/#error-response) | `NOT_FOUND` when a self-hosted instance's [premium mode](/admin-api/instance/#premium-modes) isn't `mirror` |
 
-### Rate limit
+The rate limit is 40 requests per 10 seconds, on the `gifts:list` bucket.
 
-40 requests per 10 seconds for each authenticated user, on the `gifts:list` bucket.
+## Modify gift claim rules
+
+<RouteHeader method="PATCH" path="/v1/users/@me/gifts/{code}" />
+
+Sets who can claim a gift the current account owns and returns the updated [gift inventory](#gift-inventory-object) object. A field you leave out keeps its value, and null clears it. The link stays the same.
+
+### JSON body
+
+| Field | Type | Description |
+| --- | --- | --- |
+| recipient_user_id? | ?snowflake | The only account that can claim the gift |
+| guild_id? | ?snowflake | The community whose members can claim the gift. You must be a member |
+| non_premium_only? | ?boolean | Whether accounts that already have premium are refused |
+
+Setting both `recipient_user_id` and `guild_id` fails validation. The recipient can't be a bot, a deleted account or you.
+
+### Response
+
+| Status | Body | Condition |
+| --- | --- | --- |
+| 200 | [gift inventory](#gift-inventory-object) object | The rules were saved |
+| 400 | [error response](/http-api/#error-response) | `INVALID_FORM_BODY` for a recipient and a community together, an unknown recipient or a community you aren't in |
+| 400 | [error response](/http-api/#error-response) | `GIFT_CODE_ALREADY_REDEEMED` when the gift was redeemed |
+| 400 | [error response](/http-api/#error-response) | `STRIPE_GIFT_REDEMPTION_IN_PROGRESS` when someone is redeeming the gift at the same time |
+| 404 | [error response](/http-api/#error-response) | `UNKNOWN_GIFT_CODE` when the gift does not exist, was revoked or belongs to another account |
+
+The rate limit is 20 requests per 10 seconds, on the `gifts:manage` bucket.
+
+## Create gift link
+
+<RouteHeader method="POST" path="/v1/users/@me/gifts/{code}/link" />
+
+Makes a new link for a gift the current account owns and returns the updated [gift inventory](#gift-inventory-object) object. The old link stops working at once. The gift's own code never changes, and after this call it works only for you.
+
+### JSON body
+
+| Field | Type | Description |
+| --- | --- | --- |
+| expires_in? | ?integer | Seconds until the link stops working, one of `3600`, `86400`, `604800` and `2592000`, or null for never (default null) |
+
+A link code has the same length and characters as a gift code, and gift URLs and gift embeds work with either. When a link expires, the gift is held again. The gift itself never expires.
+
+### Response
+
+| Status | Body | Condition |
+| --- | --- | --- |
+| 200 | [gift inventory](#gift-inventory-object) object | The link was made |
+| 400 | [error response](/http-api/#error-response) | `GIFT_CODE_ALREADY_REDEEMED` when the gift was redeemed |
+| 400 | [error response](/http-api/#error-response) | `STRIPE_GIFT_REDEMPTION_IN_PROGRESS` when someone is redeeming the gift at the same time |
+| 404 | [error response](/http-api/#error-response) | `UNKNOWN_GIFT_CODE` when the gift does not exist, was revoked or belongs to another account |
+
+The rate limit is 20 requests per 10 seconds, on the `gifts:manage` bucket.
+
+## Create gift links in bulk
+
+<RouteHeader method="POST" path="/v1/users/@me/gifts/links" />
+
+Makes a link for each of up to 99 gifts the current account owns that are `held` or `expired`, with the same claim rules and link expiry for every gift. A bulk send is for members of one community or for anyone with the link, never for one person. Pick the gifts by length, oldest first, or by their codes. Gifts that were sent, redeemed or are being changed at the same moment are left out, and the response then has fewer gifts than requested. In the web app this is "Send several" in Settings > Gifts, and the "Sent" heading there can copy every link or download them as a CSV file.
+
+### JSON body
+
+| Field | Type | Description |
+| --- | --- | --- |
+| duration_type? | string | The [duration unit](/http-api/gifts/#gift-duration-units) of the gifts to send. Send it with `duration_quantity` and `count`, or send `codes` |
+| duration_quantity? | integer | The duration quantity of the gifts to send |
+| codes? | array[string] | The codes of the gifts to send, 1 to 99 |
+| count? | integer | How many links to make, 1 to 99. Required with a length, and with `codes` it defaults to the number of codes |
+| guild_id? | ?snowflake | The community whose members can claim each gift. You must be a member |
+| non_premium_only? | ?boolean | Whether accounts that already have premium are refused |
+| expires_in? | ?integer | Seconds until the links stop working, one of `3600`, `86400`, `604800` and `2592000`, or null for never (default null) |
+| idempotency_key? | string | A key of up to 64 characters. A retry with the same key within 24 hours returns the same gifts and makes no new links |
+
+The rules follow [Modify gift claim rules](#modify-gift-claim-rules) without `recipient_user_id`, and every new link follows [Create gift link](#create-gift-link). Your other clients get one inventory update for the whole request.
+
+### Response
+
+| Status | Body | Condition |
+| --- | --- | --- |
+| 200 | object with `requested` (integer) and `gifts` (array[[gift inventory](#gift-inventory-object) object], oldest first) | The links were made. `gifts` is empty when no gift was ready |
+| 400 | [error response](/http-api/#error-response) | `INVALID_FORM_BODY` for a length and codes together, a missing `count`, or any field not listed above, `recipient_user_id` included |
+| 400 | [error response](/http-api/#error-response) | `STRIPE_GIFT_REDEMPTION_IN_PROGRESS` when a request with the same `idempotency_key` is still running |
+| 404 | [error response](/http-api/#error-response) | `UNKNOWN_GUILD` for a community you aren't in |
+
+The rate limit is 5 requests per minute, on the `gifts:bulk_link` bucket.
+
+## Delete gift link
+
+<RouteHeader method="DELETE" path="/v1/users/@me/gifts/{code}/link" />
+
+Stops the link of a gift the current account owns and returns the updated [gift inventory](#gift-inventory-object) object. The gift is held again and keeps its claim rules.
+
+### Response
+
+| Status | Body | Condition |
+| --- | --- | --- |
+| 200 | [gift inventory](#gift-inventory-object) object | The link was stopped |
+| 400 | [error response](/http-api/#error-response) | `GIFT_CODE_ALREADY_REDEEMED` when the gift was redeemed |
+| 400 | [error response](/http-api/#error-response) | `STRIPE_GIFT_REDEMPTION_IN_PROGRESS` when someone is redeeming the gift at the same time |
+| 404 | [error response](/http-api/#error-response) | `UNKNOWN_GIFT_CODE` when the gift does not exist, was revoked or belongs to another account |
+
+The rate limit is 20 requests per 10 seconds, on the `gifts:manage` bucket.

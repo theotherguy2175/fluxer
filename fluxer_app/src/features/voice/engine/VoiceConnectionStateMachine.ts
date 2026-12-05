@@ -2,14 +2,14 @@
 
 import {assign, initialTransition, type SnapshotFrom, setup, transition} from 'xstate';
 
-export type VoiceConnectionDisconnectReason = 'user' | 'error' | 'server';
+type VoiceConnectionDisconnectReason = 'user' | 'error' | 'server';
 export type VoiceConnectionLocalDisconnectReason =
 	| VoiceConnectionDisconnectReason
 	| 'channelMove'
 	| 'abort'
 	| 'replaced'
 	| null;
-export type VoiceConnectionFailureReason = 'connectTimeout' | 'gatewayTimeout' | 'transport' | null;
+type VoiceConnectionFailureReason = 'connectTimeout' | 'gatewayTimeout' | 'transport' | null;
 
 export const VoiceEngineConnectionState = Object.freeze({
 	Disconnected: 'disconnected',
@@ -46,9 +46,10 @@ export interface VoiceConnectionServerUpdatePayload {
 	guild_id?: string | null;
 	channel_id?: string | null;
 	e2ee_key?: string | null;
+	room?: string | null;
 }
 
-export interface VoiceConnectionHotSwapContext {
+interface VoiceConnectionHotSwapContext {
 	pendingRoom: unknown | null;
 	previousRoom: unknown | null;
 	inProgress: boolean;
@@ -56,7 +57,7 @@ export interface VoiceConnectionHotSwapContext {
 	queuedOperationCount: number;
 }
 
-export interface VoiceConnectionMachineContext {
+interface VoiceConnectionMachineContext {
 	room: unknown | null;
 	guildId: string | null;
 	channelId: string | null;
@@ -64,6 +65,7 @@ export interface VoiceConnectionMachineContext {
 	connected: boolean;
 	reconnecting: boolean;
 	voiceServerEndpoint: string | null;
+	voiceServerRoom: string | null;
 	connectionId: string | null;
 	connectionAttemptId: number;
 	voiceServerTimeoutScheduled: boolean;
@@ -83,6 +85,7 @@ export type VoiceConnectionEvent =
 			guildId: string | null;
 			channelId: string;
 			endpoint: string | null;
+			room?: string | null;
 			connectionId: string | null;
 			isChannelMove: boolean;
 	  }
@@ -101,7 +104,13 @@ export type VoiceConnectionEvent =
 	| {type: 'connection.reset'}
 	| {type: 'connection.cleanup'}
 	| {type: 'hotSwap.start'; pendingRoom: unknown; previousRoom: unknown}
-	| {type: 'hotSwap.complete'; room: unknown; endpoint: string | null; connectionId: string | null}
+	| {
+			type: 'hotSwap.complete';
+			room: unknown;
+			endpoint: string | null;
+			voiceServerRoom?: string | null;
+			connectionId: string | null;
+	  }
 	| {type: 'hotSwap.abort'}
 	| {type: 'hotSwap.reset'}
 	| {type: 'hotSwap.queueOperation'}
@@ -141,7 +150,7 @@ const initialHotSwapContext: VoiceConnectionHotSwapContext = {
 	queuedOperationCount: 0,
 };
 
-export const initialVoiceConnectionContext: VoiceConnectionMachineContext = {
+const initialVoiceConnectionContext: VoiceConnectionMachineContext = {
 	room: null,
 	guildId: null,
 	channelId: null,
@@ -149,6 +158,7 @@ export const initialVoiceConnectionContext: VoiceConnectionMachineContext = {
 	connected: false,
 	reconnecting: false,
 	voiceServerEndpoint: null,
+	voiceServerRoom: null,
 	connectionId: null,
 	connectionAttemptId: 0,
 	voiceServerTimeoutScheduled: false,
@@ -251,7 +261,7 @@ function clearHotSwap(context: VoiceConnectionMachineContext, abortRequested: bo
 	};
 }
 
-export const voiceConnectionStateMachine = setup({
+const voiceConnectionStateMachine = setup({
 	types: {} as {
 		context: VoiceConnectionMachineContext;
 		events: VoiceConnectionEvent;
@@ -283,6 +293,7 @@ export const voiceConnectionStateMachine = setup({
 				guildId: event.guildId,
 				channelId: event.channelId,
 				voiceServerEndpoint: event.endpoint,
+				voiceServerRoom: event.room ?? null,
 				connectionId: event.connectionId ?? context.connectionId,
 				voiceServerTimeoutScheduled: false,
 				localDisconnectReason: context.connected ? ('replaced' as const) : null,
@@ -367,6 +378,7 @@ export const voiceConnectionStateMachine = setup({
 				connecting: restoreConnected ? false : context.connecting,
 				reconnecting: restoreConnected ? false : context.reconnecting,
 				voiceServerEndpoint: event.endpoint,
+				voiceServerRoom: event.voiceServerRoom ?? null,
 				connectionId: event.connectionId ?? context.connectionId,
 				hotSwap: {
 					...initialHotSwapContext,
@@ -523,13 +535,6 @@ export const voiceConnectionStateMachine = setup({
 });
 
 export type VoiceConnectionSnapshot = SnapshotFrom<typeof voiceConnectionStateMachine>;
-export type VoiceConnectionStateValue =
-	| 'disconnected'
-	| 'connecting'
-	| 'connected'
-	| 'reconnecting'
-	| 'channelMove'
-	| 'failed';
 
 export function createVoiceConnectionSnapshot(): VoiceConnectionSnapshot {
 	return initialTransition(voiceConnectionStateMachine)[0];
@@ -542,20 +547,12 @@ export function transitionVoiceConnectionSnapshot(
 	return transition(voiceConnectionStateMachine, snapshot, event)[0] as VoiceConnectionSnapshot;
 }
 
-export function getVoiceConnectionStateValue(snapshot: VoiceConnectionSnapshot): VoiceConnectionStateValue {
-	return snapshot.value as VoiceConnectionStateValue;
-}
-
 export function isLatestVoiceConnectionAttempt(snapshot: VoiceConnectionSnapshot, attemptId: number): boolean {
 	return snapshot.context.connectionAttemptId === attemptId;
 }
 
 export function isVoiceConnectionFailed(snapshot: VoiceConnectionSnapshot): boolean {
 	return snapshot.value === 'failed';
-}
-
-export function getVoiceConnectionFailureReason(snapshot: VoiceConnectionSnapshot): VoiceConnectionFailureReason {
-	return snapshot.context.failureReason;
 }
 
 export function getVoiceConnectionFailedTarget(
@@ -566,7 +563,7 @@ export function getVoiceConnectionFailedTarget(
 	return {guildId: failedGuildId, channelId: failedChannelId};
 }
 
-export function shouldApplyVoiceServerTimeout(
+function shouldApplyVoiceServerTimeout(
 	context: VoiceConnectionMachineContext,
 	guildId: string | null,
 	channelId: string,
@@ -621,6 +618,8 @@ export function selectVoiceConnectionServerUpdateDecision(
 			attemptId,
 		};
 	}
+	const incomingRoom = raw.room ?? null;
+	const isRoomChange = !!incomingRoom && !!context.voiceServerRoom && incomingRoom !== context.voiceServerRoom;
 	const isRegionChange =
 		context.connected &&
 		!!context.room &&
@@ -628,7 +627,7 @@ export function selectVoiceConnectionServerUpdateDecision(
 		!!endpoint &&
 		!!token &&
 		!!context.voiceServerEndpoint &&
-		endpoint !== context.voiceServerEndpoint &&
+		(endpoint !== context.voiceServerEndpoint || isRoomChange) &&
 		!raw.e2ee_key;
 	return {
 		type: 'accept',

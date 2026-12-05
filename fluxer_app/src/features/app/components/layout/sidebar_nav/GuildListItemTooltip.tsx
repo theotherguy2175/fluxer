@@ -3,18 +3,20 @@
 import styles from '@app/features/app/components/layout/GuildsLayout.module.css';
 import {SkeletonLine} from '@app/features/app/components/skeleton/SkeletonLine';
 import type {SidebarVoiceRow} from '@app/features/app/hooks/useSidebarVoiceSummary';
+import {ChannelIcon} from '@app/features/channel/components/ChannelIcon';
 import {GuildBadge} from '@app/features/guild/components/GuildBadge';
 import type {Guild} from '@app/features/guild/models/Guild';
 import type {GuildCounts} from '@app/features/guild/state/GuildCount';
+import {formatNumber} from '@app/features/i18n/utils/IntlCache';
 import type {KeyCombo} from '@app/features/input/state/InputKeybind';
 import {AvatarStack} from '@app/features/ui/avatars/AvatarStack';
 import {KeybindHint} from '@app/features/ui/keybind_hint/KeybindHint';
 import {flxElementClassName} from '@app/lib/react';
+import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
 import {GuildFeatures} from '@fluxer/constants/src/GuildConstants';
 import {msg} from '@lingui/core/macro';
 import {Trans, useLingui} from '@lingui/react/macro';
-import {BellSlashIcon, MonitorPlayIcon, SpeakerHighIcon} from '@phosphor-icons/react';
-import {formatNumber} from '@pkgs/number_utils/src/NumberFormatting';
+import {BellSlashIcon, MonitorPlayIcon} from '@phosphor-icons/react';
 import type React from 'react';
 
 const INVITES_PAUSED_RAID_TOOLTIP_DESCRIPTOR = msg({
@@ -53,22 +55,32 @@ interface GuildListItemTooltipProps {
 	readonly isMuted: boolean;
 	readonly mutedText: string | null;
 	readonly guildCounts: GuildCounts | null;
-	readonly currentLocale: string;
+	readonly formattingLocale: string;
 	readonly voiceRows: ReadonlyArray<SidebarVoiceRow>;
 	readonly navigationKeybind: KeyCombo | null;
 }
 
 function VoiceRow({guildId, row}: {readonly guildId: string; readonly row: SidebarVoiceRow}) {
 	let icon: React.ReactNode = (
-		<SpeakerHighIcon
+		<ChannelIcon
+			channel={{type: ChannelTypes.GUILD_VOICE}}
 			className={styles.guildVoiceIcon}
 			data-flx="app.sidebar-nav.guild-list-item-tooltip.voice-row.guild-voice-icon"
 		/>
 	);
+	if (row.key === 'stage') {
+		icon = (
+			<ChannelIcon
+				channel={{type: ChannelTypes.GUILD_STAGE_VOICE}}
+				className={styles.guildVoiceIcon}
+				data-flx="app.sidebar-nav.guild-list-item-tooltip.voice-row.guild-stage-icon"
+			/>
+		);
+	}
 	if (row.key === 'screenshare') {
 		icon = (
 			<MonitorPlayIcon
-				weight="fill"
+				weight="bold"
 				className={styles.guildVoiceIcon}
 				data-flx="app.sidebar-nav.guild-list-item-tooltip.voice-row.guild-voice-icon--2"
 			/>
@@ -102,7 +114,7 @@ export function GuildListItemTooltip({
 	isMuted,
 	mutedText,
 	guildCounts,
-	currentLocale,
+	formattingLocale,
 	voiceRows,
 	navigationKeybind,
 }: GuildListItemTooltipProps) {
@@ -132,7 +144,7 @@ export function GuildListItemTooltip({
 				data-flx="app.sidebar-nav.guild-list-item-tooltip.render-online-count.guild-tooltip-stat-text--2"
 			>
 				{i18n._(ONLINE_MEMBER_COUNT_DESCRIPTOR, {
-					onlineCount: formatNumber(guildCounts.onlineCount, currentLocale),
+					onlineCount: formatNumber(guildCounts.onlineCount, formattingLocale),
 				})}
 			</span>
 		);
@@ -162,7 +174,7 @@ export function GuildListItemTooltip({
 				data-flx="app.sidebar-nav.guild-list-item-tooltip.render-member-count.guild-tooltip-stat-text--2"
 			>
 				{i18n._(TOTAL_MEMBER_COUNT_DESCRIPTOR, {
-					memberCount: formatNumber(guildCounts.memberCount, currentLocale),
+					memberCount: formatNumber(guildCounts.memberCount, formattingLocale),
 					rawMemberCount: guildCounts.memberCount,
 				})}
 			</span>
@@ -187,6 +199,8 @@ export function GuildListItemTooltip({
 			>
 				<GuildBadge
 					features={guild.features}
+					badgeIds={guild.badgeIds}
+					visibleCustomBadges={2}
 					showTooltip={false}
 					onLightSurface
 					data-flx="app.sidebar-nav.guild-list-item-tooltip.guild-badge"

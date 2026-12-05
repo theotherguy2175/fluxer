@@ -3,7 +3,7 @@
 import * as AccessibilityCommands from '@app/features/accessibility/commands/AccessibilityCommands';
 import Accessibility from '@app/features/accessibility/state/Accessibility';
 import {resolveMotionPreferencesModel} from '@app/features/accessibility/state/MotionPreferencesMachine';
-import {PRODUCT_NAME} from '@app/features/app/config/I18nDisplayConstants';
+import RuntimeConfig from '@app/features/app/state/RuntimeConfig';
 import {Switch} from '@app/features/ui/components/form/FormSwitch';
 import type {RadioOption} from '@app/features/ui/radio_group/RadioGroup';
 import {RadioGroup} from '@app/features/ui/radio_group/RadioGroup';
@@ -64,6 +64,18 @@ const DEFAULTS_TO_OFF_ON_MOBILE_TO_PRESERVE_BATTERY_DESCRIPTOR = msg({
 const DEFAULTS_TO_ANIMATE_ON_INTERACTION_ON_MOBILE_TO_DESCRIPTOR = msg({
 	message: 'Defaults to animating on interaction on mobile to preserve battery life.',
 	comment: 'Description text in the animation tab.',
+});
+const PLAY_GIFS_IN_GIF_PICKER_DESCRIPTOR = msg({
+	message: 'Play GIFs in the GIF picker',
+	comment: 'Short label for a toggle in the animation tab. Keep it concise.',
+});
+const GIF_PICKER_STILL_FRAMES_HOVER_DESCRIPTOR = msg({
+	message: 'When off, GIFs in the picker show a still frame until you hover over them.',
+	comment: 'Description for the GIF picker animation toggle in the animation tab on desktop.',
+});
+const GIF_PICKER_STILL_FRAMES_DESCRIPTOR = msg({
+	message: 'When off, GIFs in the picker show a still frame.',
+	comment: 'Description for the GIF picker animation toggle in the animation tab on mobile.',
 });
 const STICKER_ANIMATION_PREFERENCE_DESCRIPTOR = msg({
 	message: 'Sticker animation preference',
@@ -165,12 +177,23 @@ export const AnimationTabContent: React.FC = observer(() => {
 				label={
 					mobileLayout.enabled
 						? i18n._(AUTOMATICALLY_PLAY_GIFS_DESCRIPTOR)
-						: i18n._(AUTOMATICALLY_PLAY_GIFS_WHEN_IS_FOCUSED_DESCRIPTOR, {productName: PRODUCT_NAME})
+						: i18n._(AUTOMATICALLY_PLAY_GIFS_WHEN_IS_FOCUSED_DESCRIPTOR, {productName: RuntimeConfig.productName})
 				}
 				description={gifDescription()}
 				value={motion.effectiveGifAutoPlay}
 				onChange={(value) => AccessibilityCommands.requestGifAutoPlay(value)}
 				data-flx="user.accessibility-tab.animation-tab.animation-tab-content.switch--2"
+			/>
+			<Switch
+				label={i18n._(PLAY_GIFS_IN_GIF_PICKER_DESCRIPTOR)}
+				description={
+					mobileLayout.enabled
+						? i18n._(GIF_PICKER_STILL_FRAMES_DESCRIPTOR)
+						: i18n._(GIF_PICKER_STILL_FRAMES_HOVER_DESCRIPTOR)
+				}
+				value={Accessibility.animateGifPicker}
+				onChange={(value) => AccessibilityCommands.update({animateGifPicker: value})}
+				data-flx="user.accessibility-tab.animation-tab.animation-tab-content.switch--gif-picker"
 			/>
 			<div
 				className={styles.radioSection}

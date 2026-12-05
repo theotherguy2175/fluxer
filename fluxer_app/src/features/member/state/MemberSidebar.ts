@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Accessibility from '@app/features/accessibility/state/Accessibility';
 import Authentication from '@app/features/auth/state/Authentication';
+import type {BootStateMemberList, BootStateMemberRow} from '@app/features/boot_state/BootStateCodec';
 import Channels from '@app/features/channel/state/Channels';
-import GatewayConnection from '@app/features/gateway/transport/GatewayConnection';
+import GatewaySessions from '@app/features/gateway/transport/GatewaySessionPool';
 import Guilds from '@app/features/guild/state/Guilds';
 import {GuildMember} from '@app/features/member/models/GuildMember';
 import GuildMembers from '@app/features/member/state/GuildMembers';
@@ -14,6 +16,19 @@ import {
 	getTotalRowsFromLayout,
 	type MemberListGroupLayout,
 } from '@app/features/member/utils/MemberListLayout';
+import {
+	applyOrderedFrame,
+	applyOrderedStep,
+	buildOrderedSyncOps,
+	deriveStepGroups,
+	MEMBER_LIST_OPS_PROTOCOL,
+	type OrderedEntry,
+	type OrderedFrameInput,
+	type OrderedGroup,
+	type OrderedRange,
+	type OrderedStep,
+	type OrderedWindow,
+} from '@app/features/member/utils/MemberListOrdered';
 import {
 	areNormalizedMemberListRangesCovered,
 	isIndexInMemberListRanges,
@@ -58,8 +73,16 @@ interface MemberListState {
 	requestedRanges: NormalizedMemberListRanges;
 	subscribedRanges: NormalizedMemberListRanges;
 	presences: Map<string, StatusType>;
+	mobileUserIds: Set<string>;
 	customStatuses: Map<string, CustomStatus | null>;
 	knownCustomStatuses: Map<string, CustomStatus | null>;
+	motion: MemberListMotion;
+}
+
+interface MemberListMotion {
+	seq: number;
+	animate: boolean;
+	anchor: boolean;
 }
 
 interface MemberListRow {
@@ -69,6 +92,7 @@ interface MemberListRow {
 	member?: GuildMemberData;
 	presence?: {
 		status?: string;
+		mobile?: boolean;
 		custom_status?: GatewayCustomStatusPayload | null;
 	} | null;
 }
@@ -76,6 +100,7 @@ interface MemberListRow {
 type MemberListOperationMember = GuildMemberData & {
 	presence?: {
 		status?: string;
+		mobile?: boolean;
 		custom_status?: GatewayCustomStatusPayload | null;
 	} | null;
 };
@@ -101,6 +126,47 @@ interface MemberListUpdateParams {
 	ops: ReadonlyArray<MemberListOperation>;
 }
 
+type MemberListUpdateTarget = Pick<MemberListUpdateParams, 'guildId' | 'listId' | 'channelId'>;
+
+interface MemberListRowsWrite extends Pick<MemberListUpdateParams, 'memberCount' | 'onlineCount' | 'groups' | 'ops'> {
+	wireRanges?: ReadonlyArray<OrderedRange>;
+	motion?: Omit<MemberListMotion, 'seq'>;
+}
+
+interface OrderedListUpdateParams extends Omit<MemberListUpdateParams, 'groups' | 'ops'> {
+	frame: OrderedFrameInput;
+}
+
+type OrderedListTarget = Omit<OrderedListUpdateParams, 'frame'>;
+
+interface OrderedPlayback {
+	demand: MemberListUpdateDemand;
+	target: OrderedListTarget;
+	ranges: ReadonlyArray<OrderedRange>;
+	entries: Array<OrderedEntry<MemberListOperationItem>>;
+	groups: ReadonlyArray<OrderedGroup>;
+	steps: Array<OrderedStep<MemberListOperationItem>>;
+	final: OrderedWindow<MemberListOperationItem>;
+	intervalMs: number;
+	timeoutId: number | null;
+}
+
+interface OrderedListTracker {
+	window: OrderedWindow<MemberListOperationItem> | null;
+	stale: boolean;
+	awaitingFull: boolean;
+	resyncAttempts: number;
+	resyncTimeoutId: number | null;
+	lastFrameAt: number | null;
+	frameGapMs: number;
+	playback: OrderedPlayback | null;
+}
+
+interface MemberListView {
+	mounts: number;
+	scrolledAt: number;
+}
+
 interface PendingMemberListUpdateBatch {
 	guildId: string;
 	listId: string;
@@ -117,7 +183,24 @@ interface MemberListUpdateDemand {
 }
 
 const MEMBER_LIST_UPDATE_BATCH_MS = 1000;
+const ORDERED_RESYNC_BASE_MS = 1000;
+const ORDERED_RESYNC_MAX_MS = 30000;
+const ORDERED_FRAME_GAP_INITIAL_MS = 1000;
+const ORDERED_FRAME_GAP_SAMPLE_MAX_MS = 2000;
+const ORDERED_FRAME_GAP_WEIGHT = 0.25;
+const ORDERED_PLAYBACK_SHARE = 0.75;
+const ORDERED_PLAYBACK_MAX_MS = 1000;
+const ORDERED_STEP_MIN_MS = 50;
+const ORDERED_STEP_MAX_MS = 300;
+const ORDERED_SCROLL_QUIET_MS = 150;
+const STILL_MOTION: Omit<MemberListMotion, 'seq'> = {animate: false, anchor: false};
 const EMPTY_MEMBER_LIST_RANGES = normalizeMemberListRanges([]);
+
+interface RecentMemberListChannel {
+	readonly guildId: string;
+	readonly listId: string;
+	readonly channelId: string;
+}
 
 interface MemberListSubscription {
 	guildId: string;
@@ -240,6 +323,11 @@ class MemberSidebar {
 	private materializedMemberCache = new WeakMap<MemberListMember, GuildMember>();
 	private memberListItemCache = new WeakMap<GuildMemberData, MemberListItem>();
 	private pendingListUpdateBatches = new Map<string, PendingMemberListUpdateBatch>();
+	private seededGuildIds = new Set<string>();
+	private seededListKeys = new Set<string>();
+	private listChannelsByRecency = new Map<string, RecentMemberListChannel>();
+	private orderedLists = new Map<string, OrderedListTracker>();
+	private memberListViews = new Map<string, MemberListView>();
 
 	constructor() {
 		makeAutoObservable<
@@ -255,6 +343,11 @@ class MemberSidebar {
 			| 'materializedMemberCache'
 			| 'memberListItemCache'
 			| 'pendingListUpdateBatches'
+			| 'seededGuildIds'
+			| 'seededListKeys'
+			| 'listChannelsByRecency'
+			| 'orderedLists'
+			| 'memberListViews'
 		>(
 			this,
 			{
@@ -270,6 +363,11 @@ class MemberSidebar {
 				materializedMemberCache: false,
 				memberListItemCache: false,
 				pendingListUpdateBatches: false,
+				seededGuildIds: false,
+				seededListKeys: false,
+				listChannelsByRecency: false,
+				orderedLists: false,
+				memberListViews: false,
 			},
 			{autoBind: true},
 		);
@@ -288,6 +386,10 @@ class MemberSidebar {
 
 	handleSessionInvalidated(): void {
 		this.clearPendingListUpdateBatches();
+		this.clearOrderedLists();
+		this.seededGuildIds.clear();
+		this.seededListKeys.clear();
+		this.listChannelsByRecency.clear();
 		this.lists = {};
 		this.wireListChannelIds = {};
 		this.listSubscribedChannelIds = {};
@@ -299,6 +401,17 @@ class MemberSidebar {
 
 	handleGuildDelete(guildId: string): void {
 		this.clearPendingListUpdateBatches(guildId);
+		this.clearOrderedLists(guildId);
+		for (const key of Array.from(this.seededListKeys)) {
+			if (key.startsWith(`${guildId}\u0000`)) {
+				this.seededListKeys.delete(key);
+			}
+		}
+		for (const [key, recent] of Array.from(this.listChannelsByRecency)) {
+			if (recent.guildId === guildId) {
+				this.listChannelsByRecency.delete(key);
+			}
+		}
 		if (this.lists[guildId]) {
 			const {[guildId]: _, ...remainingLists} = this.lists;
 			this.lists = remainingLists;
@@ -321,26 +434,107 @@ class MemberSidebar {
 	}
 
 	handleGuildCreate(guildId: string): void {
-		this.clearPendingListUpdateBatches(guildId);
-		if (this.lists[guildId]) {
-			const {[guildId]: _, ...remainingLists} = this.lists;
-			this.lists = remainingLists;
+		const seededLists: Record<string, MemberListState> = {};
+		const seededKeys: Array<string> = [];
+		for (const [storageKey, listState] of Object.entries(this.lists[guildId] ?? {})) {
+			const batchKey = this.getListUpdateBatchKey(guildId, storageKey);
+			if (!this.seededListKeys.has(batchKey)) continue;
+			seededLists[storageKey] = {...listState, subscribedRanges: EMPTY_MEMBER_LIST_RANGES};
+			seededKeys.push(batchKey);
 		}
-		if (this.wireListChannelIds[guildId]) {
-			const {[guildId]: _, ...remainingWireMappings} = this.wireListChannelIds;
-			this.wireListChannelIds = remainingWireMappings;
+		this.handleGuildDelete(guildId);
+		if (seededKeys.length === 0) return;
+		this.lists = {...this.lists, [guildId]: seededLists};
+		for (const key of seededKeys) this.seededListKeys.add(key);
+	}
+
+	handleGatewayReady(): void {
+		for (const guildId of this.seededGuildIds) {
+			if (Guilds.getGuild(guildId) == null) {
+				this.handleGuildDelete(guildId);
+			}
 		}
-		if (this.listSubscribedChannelIds[guildId]) {
-			const {[guildId]: _, ...remainingSubscribedChannels} = this.listSubscribedChannelIds;
-			this.listSubscribedChannelIds = remainingSubscribedChannels;
+		this.seededGuildIds.clear();
+	}
+
+	seedFromBootState(lists: ReadonlyArray<BootStateMemberList>): void {
+		for (const list of lists) {
+			if (Guilds.getGuild(list.guildId) == null || list.rows.length === 0) {
+				continue;
+			}
+			const runs: Array<{start: number; end: number; items: Array<MemberListOperationItem>}> = [];
+			for (const [index, row] of [...list.rows].sort(([left], [right]) => left - right)) {
+				const current = runs[runs.length - 1];
+				if (current !== undefined && current.end === index - 1) {
+					current.end = index;
+					current.items.push(this.seedItem(row));
+				} else {
+					runs.push({start: index, end: index, items: [this.seedItem(row)]});
+				}
+			}
+			const storageKey = this.resolveStorageKey(list.guildId, list.channelId);
+			this.seededGuildIds.add(list.guildId);
+			this.seededListKeys.add(this.getListUpdateBatchKey(list.guildId, storageKey));
+			this.lists = {
+				...this.lists,
+				[list.guildId]: {
+					...this.lists[list.guildId],
+					[storageKey]: this.createEmptyListState(runs.map((run) => [run.start, run.end])),
+				},
+			};
+			this.writeListRows(list.guildId, storageKey, {
+				memberCount: list.memberCount,
+				onlineCount: list.onlineCount,
+				groups: list.groups,
+				ops: runs.map((run) => ({
+					op: 'SYNC' as const,
+					range: [run.start, run.end] as [number, number],
+					items: run.items,
+				})),
+			});
 		}
-		this.syncedMemberListGuildIds.delete(guildId);
-		if (this.sentMemberListGuildId === guildId) {
-			this.clearSentMemberListSubscription();
+		for (const list of [...lists].reverse()) {
+			this.rememberListChannel(list.guildId, this.resolveStorageKey(list.guildId, list.channelId), list.channelId);
 		}
-		if (this.activeMemberListSubscription?.guildId === guildId) {
-			this.setActiveMemberListSubscription(null);
+	}
+
+	captureRecentLists(maxRows: number): Array<BootStateMemberList> {
+		const recent: Array<BootStateMemberList> = [];
+		for (const {guildId, listId, channelId} of Array.from(this.listChannelsByRecency.values()).reverse()) {
+			const listState = this.lists[guildId]?.[listId];
+			if (listState == null || !listState.hasReceivedInitialPayload) {
+				continue;
+			}
+			const rows = Array.from(listState.rows.entries())
+				.sort(([left], [right]) => left - right)
+				.slice(0, maxRows)
+				.map(([index, row]) => [index, {...row, presence: row.presence ?? null}] as const);
+			recent.push({
+				guildId,
+				channelId,
+				listId,
+				groups: listState.groups,
+				rows,
+				memberCount: listState.memberCount,
+				onlineCount: listState.onlineCount,
+			});
 		}
+		const active = this.activeMemberListSubscription;
+		return recent.sort(
+			(left, right) =>
+				Number(left.guildId !== active?.guildId || left.channelId !== active?.channelId) -
+				Number(right.guildId !== active?.guildId || right.channelId !== active?.channelId),
+		);
+	}
+
+	private seedItem(row: BootStateMemberRow): MemberListOperationItem {
+		if (row.type === 'group' && row.group != null) {
+			return {group: row.group};
+		}
+		if (row.type === 'member' && row.member != null) {
+			return {member: {...row.member, presence: row.presence as MemberListOperationMember['presence']}};
+		}
+		return {};
 	}
 
 	handleGuildStorageIdentityChange(guildId: string): void {
@@ -370,6 +564,7 @@ class MemberSidebar {
 		}
 		for (const storageKey of changedStorageKeys) {
 			this.clearPendingListUpdateBatch(guildId, storageKey);
+			this.clearOrderedList(this.getListUpdateBatchKey(guildId, storageKey));
 		}
 		const guildLists: Record<string, MemberListState> = {...existingGuildLists};
 		for (const storageKey of changedStorageKeys) {
@@ -397,8 +592,14 @@ class MemberSidebar {
 			return;
 		}
 		const storageKey = this.resolveStorageKey(guildId, demand.channelId);
+		this.clearOrderedList(this.getListUpdateBatchKey(guildId, storageKey), true);
 		const existingList = this.lists[guildId]?.[storageKey];
-		if (!existingList?.hasReceivedInitialPayload || typeof window === 'undefined') {
+		const seededKey = this.getListUpdateBatchKey(guildId, storageKey);
+		const showsSeededRows = this.seededListKeys.has(seededKey);
+		if (showsSeededRows && params.ops.some((op) => op.op === 'SYNC')) {
+			this.seededListKeys.delete(seededKey);
+		}
+		if (!existingList?.hasReceivedInitialPayload || showsSeededRows || typeof window === 'undefined') {
 			this.applyListUpdate(params, demand);
 			return;
 		}
@@ -408,6 +609,296 @@ class MemberSidebar {
 			return;
 		}
 		this.queueListUpdate(params, demand);
+	}
+
+	handleOrderedListUpdate(params: OrderedListUpdateParams): void {
+		const {guildId, listId, channelId, memberCount, onlineCount, frame} = params;
+		if (this.isMemberListUpdatesDisabled(guildId)) {
+			return;
+		}
+		const demand = this.getMemberListUpdateDemand(params);
+		if (demand == null) {
+			return;
+		}
+		const storageKey = this.resolveStorageKey(guildId, demand.channelId);
+		const key = this.getListUpdateBatchKey(guildId, storageKey);
+		const tracker = this.getOrderedList(key);
+		this.recordOrderedFrameGap(tracker);
+		this.finishOrderedPlayback(tracker, {animate: true, anchor: true});
+		if (tracker.awaitingFull && frame.base != null) {
+			return;
+		}
+		const previous = tracker.stale ? null : tracker.window;
+		const result = applyOrderedFrame<MemberListOperationItem>(previous, frame, Authentication.currentUserId ?? null);
+		if (!result.ok) {
+			this.logger.warn('Ordered member list frame rejected, requesting a resync:', {
+				guildId,
+				listId,
+				reason: result.reason,
+			});
+			tracker.window = null;
+			tracker.stale = true;
+			tracker.awaitingFull = false;
+			this.scheduleOrderedResync(key, demand);
+			return;
+		}
+		tracker.window = result.window;
+		tracker.stale = false;
+		tracker.awaitingFull = false;
+		this.cancelOrderedResync(tracker);
+		if (result.diff) {
+			tracker.resyncAttempts = 0;
+		}
+		this.clearPendingListUpdateBatch(guildId, storageKey);
+		const target: OrderedListTarget = {guildId, listId, channelId, memberCount, onlineCount};
+		const {window: final, steps} = result;
+		if (
+			previous === null ||
+			!result.diff ||
+			steps.length === 0 ||
+			!this.lists[guildId]?.[storageKey]?.hasReceivedInitialPayload ||
+			this.shouldApplyOrderedStepsAtOnce(key)
+		) {
+			this.publishOrderedRows(demand, target, final.ranges, final.entries, final.groups, {
+				animate: false,
+				anchor: result.diff,
+			});
+			return;
+		}
+		const firstSteps = Math.max(1, result.lastStepForUser + 1);
+		const budgetMs = Math.min(ORDERED_PLAYBACK_SHARE * tracker.frameGapMs, ORDERED_PLAYBACK_MAX_MS);
+		const remaining = Math.max(1, steps.length - firstSteps);
+		tracker.playback = {
+			demand,
+			target,
+			ranges: final.ranges,
+			entries: [...previous.entries],
+			groups: previous.groups,
+			steps: [...steps],
+			final,
+			intervalMs: Math.min(ORDERED_STEP_MAX_MS, Math.max(ORDERED_STEP_MIN_MS, budgetMs / remaining)),
+			timeoutId: null,
+		};
+		this.playOrderedSteps(tracker, firstSteps);
+	}
+
+	attachMemberListView(guildId: string, channelId: string): () => void {
+		const key = this.getListUpdateBatchKey(guildId, this.resolveStorageKey(guildId, channelId));
+		const view = this.memberListViews.get(key) ?? {mounts: 0, scrolledAt: 0};
+		view.mounts += 1;
+		this.memberListViews.set(key, view);
+		return () => {
+			view.mounts -= 1;
+			if (view.mounts <= 0 && this.memberListViews.get(key) === view) {
+				this.memberListViews.delete(key);
+			}
+		};
+	}
+
+	noteMemberListScroll(guildId: string, channelId: string): void {
+		const view = this.memberListViews.get(
+			this.getListUpdateBatchKey(guildId, this.resolveStorageKey(guildId, channelId)),
+		);
+		if (view !== undefined) {
+			view.scrolledAt = Date.now();
+		}
+	}
+
+	private shouldApplyOrderedStepsAtOnce(key: string): boolean {
+		if (typeof document === 'undefined' || document.hidden || Accessibility.useReducedMotion) {
+			return true;
+		}
+		const view = this.memberListViews.get(key);
+		return view === undefined || Date.now() - view.scrolledAt < ORDERED_SCROLL_QUIET_MS;
+	}
+
+	private getOrderedList(key: string): OrderedListTracker {
+		let tracker = this.orderedLists.get(key);
+		if (tracker === undefined) {
+			tracker = {
+				window: null,
+				stale: false,
+				awaitingFull: false,
+				resyncAttempts: 0,
+				resyncTimeoutId: null,
+				lastFrameAt: null,
+				frameGapMs: ORDERED_FRAME_GAP_INITIAL_MS,
+				playback: null,
+			};
+			this.orderedLists.set(key, tracker);
+		}
+		return tracker;
+	}
+
+	private recordOrderedFrameGap(tracker: OrderedListTracker): void {
+		const now = Date.now();
+		if (tracker.lastFrameAt !== null) {
+			const sample = Math.min(ORDERED_FRAME_GAP_SAMPLE_MAX_MS, Math.max(0, now - tracker.lastFrameAt));
+			tracker.frameGapMs += (sample - tracker.frameGapMs) * ORDERED_FRAME_GAP_WEIGHT;
+		}
+		tracker.lastFrameAt = now;
+	}
+
+	private playOrderedSteps(tracker: OrderedListTracker, count: number): void {
+		const playback = tracker.playback;
+		if (playback === null) {
+			return;
+		}
+		playback.timeoutId = null;
+		let pending = count;
+		while (playback.steps.length > 0) {
+			applyOrderedStep(playback.entries, playback.steps.shift()!, playback.ranges);
+			pending -= 1;
+			if (playback.steps.length === 0) {
+				this.finishOrderedPlayback(tracker, {animate: true, anchor: true});
+				return;
+			}
+			if (pending > 0) {
+				continue;
+			}
+			const groups = deriveStepGroups(playback.groups, playback.final.groups, playback.entries, playback.ranges);
+			if (groups === null) {
+				continue;
+			}
+			playback.groups = groups;
+			if (
+				!this.publishOrderedRows(playback.demand, playback.target, playback.ranges, playback.entries, groups, {
+					animate: true,
+					anchor: true,
+				})
+			) {
+				tracker.playback = null;
+				return;
+			}
+			playback.timeoutId = window.setTimeout(() => {
+				const key = this.getListUpdateBatchKey(
+					playback.target.guildId,
+					this.resolveStorageKey(playback.target.guildId, playback.demand.channelId),
+				);
+				if (this.shouldApplyOrderedStepsAtOnce(key)) {
+					this.finishOrderedPlayback(tracker, {animate: false, anchor: true});
+					return;
+				}
+				this.playOrderedSteps(tracker, 1);
+			}, playback.intervalMs);
+			return;
+		}
+	}
+
+	private finishOrderedPlayback(tracker: OrderedListTracker, motion: Omit<MemberListMotion, 'seq'>): void {
+		const playback = tracker.playback;
+		if (playback === null) {
+			return;
+		}
+		tracker.playback = null;
+		if (playback.timeoutId !== null) {
+			window.clearTimeout(playback.timeoutId);
+		}
+		const {final} = playback;
+		this.publishOrderedRows(playback.demand, playback.target, final.ranges, final.entries, final.groups, motion);
+	}
+
+	private publishOrderedRows(
+		demand: MemberListUpdateDemand,
+		target: OrderedListTarget,
+		ranges: ReadonlyArray<OrderedRange>,
+		entries: ReadonlyArray<OrderedEntry<MemberListOperationItem>>,
+		groups: ReadonlyArray<OrderedGroup>,
+		motion: Omit<MemberListMotion, 'seq'>,
+	): boolean {
+		if (!this.isMemberListUpdateAccepted(demand, target) || this.isMemberListUpdatesDisabled(target.guildId)) {
+			return false;
+		}
+		const {guildId, listId, channelId, memberCount, onlineCount} = target;
+		const storageKey = this.resolveStorageKey(guildId, demand.channelId);
+		this.seededListKeys.delete(this.getListUpdateBatchKey(guildId, storageKey));
+		if (channelId != null) {
+			this.registerWireListChannel(guildId, listId, channelId);
+		}
+		this.writeListRows(guildId, storageKey, {
+			memberCount,
+			onlineCount,
+			groups,
+			ops: buildOrderedSyncOps(ranges, entries, groups),
+			wireRanges: ranges,
+			motion,
+		});
+		return true;
+	}
+
+	private scheduleOrderedResync(key: string, demand: MemberListUpdateDemand): void {
+		const tracker = this.orderedLists.get(key);
+		if (tracker === undefined || tracker.resyncTimeoutId !== null || typeof window === 'undefined') {
+			return;
+		}
+		const delay =
+			tracker.resyncAttempts === 0
+				? 0
+				: Math.min(ORDERED_RESYNC_MAX_MS, ORDERED_RESYNC_BASE_MS * 2 ** (tracker.resyncAttempts - 1));
+		tracker.resyncTimeoutId = window.setTimeout(() => this.sendOrderedResync(key, demand), delay);
+	}
+
+	private sendOrderedResync(key: string, demand: MemberListUpdateDemand): void {
+		const tracker = this.orderedLists.get(key);
+		if (tracker === undefined) {
+			return;
+		}
+		tracker.resyncTimeoutId = null;
+		if (!tracker.stale || tracker.awaitingFull || !this.isMemberListUpdateDemandCurrent(demand)) {
+			return;
+		}
+		tracker.resyncAttempts += 1;
+		this.resendMemberListSubscription(demand);
+		this.scheduleOrderedResync(key, demand);
+	}
+
+	private resendMemberListSubscription(demand: MemberListUpdateDemand): void {
+		if (this.sentMemberListGuildId !== demand.guildId || this.sentMemberListChannelId !== demand.channelId) {
+			return;
+		}
+		const socket = GatewaySessions.foregroundConnection.socket;
+		if (socket == null || socket.isConnected() !== true) {
+			return;
+		}
+		socket.updateGuildSubscriptions({
+			subscriptions: {
+				[demand.guildId]: {
+					active: true,
+					member_list_channels: {[demand.channelId]: this.sentMemberListRanges},
+					member_list_ops: MEMBER_LIST_OPS_PROTOCOL,
+				},
+			},
+		});
+	}
+
+	private cancelOrderedResync(tracker: OrderedListTracker | undefined): void {
+		if (tracker === undefined || tracker.resyncTimeoutId === null) {
+			return;
+		}
+		window.clearTimeout(tracker.resyncTimeoutId);
+		tracker.resyncTimeoutId = null;
+	}
+
+	private clearOrderedList(key: string, settle = false): void {
+		const tracker = this.orderedLists.get(key);
+		if (tracker === undefined) {
+			return;
+		}
+		if (settle) {
+			this.finishOrderedPlayback(tracker, STILL_MOTION);
+		} else if (tracker.playback?.timeoutId != null) {
+			window.clearTimeout(tracker.playback.timeoutId);
+		}
+		this.cancelOrderedResync(tracker);
+		this.orderedLists.delete(key);
+	}
+
+	private clearOrderedLists(guildId?: string): void {
+		for (const key of Array.from(this.orderedLists.keys())) {
+			if (guildId === undefined || key.startsWith(`${guildId}\u0000`)) {
+				this.clearOrderedList(key);
+			}
+		}
 	}
 
 	private queueListUpdate(params: MemberListUpdateParams, demand: MemberListUpdateDemand): void {
@@ -620,7 +1111,19 @@ class MemberSidebar {
 		if (channelId != null) {
 			this.registerWireListChannel(guildId, listId, channelId);
 		}
-		const storageKey = this.resolveStorageKey(guildId, demand.channelId);
+		this.writeListRows(guildId, this.resolveStorageKey(guildId, demand.channelId), {
+			memberCount,
+			onlineCount,
+			groups,
+			ops,
+		});
+	}
+
+	private writeListRows(
+		guildId: string,
+		storageKey: string,
+		{memberCount, onlineCount, groups, ops, wireRanges, motion = STILL_MOTION}: MemberListRowsWrite,
+	): void {
 		const existingGuildLists = this.lists[guildId] ?? {};
 		const guildLists: Record<string, MemberListState> = {...existingGuildLists};
 		if (!guildLists[storageKey]) {
@@ -655,6 +1158,7 @@ class MemberSidebar {
 		const newRows = new Map<number, MemberListRow>();
 		const newItems = new Map<number, MemberListItem>();
 		const newPresences = new Map<string, StatusType>();
+		const newMobileUserIds = new Set<string>();
 		const newCustomStatuses = new Map<string, CustomStatus | null>();
 		const newMembersByUserId = new Map<string, GuildMemberData>();
 		const nextKnownCustomStatuses = new Map(listState.knownCustomStatuses);
@@ -704,6 +1208,9 @@ class MemberSidebar {
 			const presenceStatus = this.extractPresenceFromRow(row);
 			if (presenceStatus) {
 				newPresences.set(userId, presenceStatus);
+				if (presenceStatus !== StatusTypes.OFFLINE && row.presence?.mobile === true) {
+					newMobileUserIds.add(userId);
+				}
 			}
 			if (row.presence && Object.hasOwn(row.presence, 'custom_status')) {
 				const customStatus = fromGatewayCustomStatus(row.presence.custom_status ?? null);
@@ -719,6 +1226,9 @@ class MemberSidebar {
 			const patchedRow = opRows.get(rowIndex);
 			if (patchedRow !== undefined) {
 				return patchedRow;
+			}
+			if (wireRanges !== undefined) {
+				return null;
 			}
 			return previousRows.get(rowIndex) ?? null;
 		};
@@ -757,6 +1267,7 @@ class MemberSidebar {
 		listState.items = newItems;
 		listState.membersByUserId = newMembersByUserId;
 		listState.presences = newPresences;
+		listState.mobileUserIds = newMobileUserIds;
 		listState.customStatuses = newCustomStatuses;
 		listState.knownCustomStatuses = nextKnownCustomStatuses;
 		listState.subscribedRanges = getHydratedMemberListRangesFromNormalized(
@@ -769,6 +1280,7 @@ class MemberSidebar {
 			requestedRanges,
 		);
 		listState.hasReceivedInitialPayload = true;
+		listState.motion = {seq: listState.motion.seq + 1, ...motion};
 		this.lists = {...this.lists, [guildId]: {...guildLists, [storageKey]: listState}};
 		if (duplicateUserIds.length > 0) {
 			const uniqueDuplicateUserIds = Array.from(new Set(duplicateUserIds));
@@ -788,7 +1300,7 @@ class MemberSidebar {
 		}
 	}
 
-	private getMemberListUpdateDemand(params: MemberListUpdateParams): MemberListUpdateDemand | null {
+	private getMemberListUpdateDemand(params: MemberListUpdateTarget): MemberListUpdateDemand | null {
 		const active = this.activeMemberListSubscription;
 		if (active == null) {
 			return null;
@@ -824,14 +1336,14 @@ class MemberSidebar {
 		return listState != null && listState.requestedRanges.length > 0;
 	}
 
-	private isMemberListUpdateAccepted(demand: MemberListUpdateDemand, params: MemberListUpdateParams): boolean {
+	private isMemberListUpdateAccepted(demand: MemberListUpdateDemand, params: MemberListUpdateTarget): boolean {
 		if (!this.isMemberListUpdateDemandCurrent(demand) || params.guildId !== demand.guildId) {
 			return false;
 		}
 		return this.resolveUpdateChannelId(demand.guildId, params) === demand.channelId;
 	}
 
-	private resolveUpdateChannelId(guildId: string, params: MemberListUpdateParams): string | undefined {
+	private resolveUpdateChannelId(guildId: string, params: MemberListUpdateTarget): string | undefined {
 		if (params.channelId != null) {
 			return params.channelId;
 		}
@@ -848,6 +1360,14 @@ class MemberSidebar {
 	}
 
 	handleGatewayDisconnected(): void {
+		for (const tracker of this.orderedLists.values()) {
+			this.finishOrderedPlayback(tracker, STILL_MOTION);
+			this.cancelOrderedResync(tracker);
+			tracker.window = null;
+			tracker.stale = false;
+			tracker.awaitingFull = true;
+			tracker.resyncAttempts = 0;
+		}
 		this.listSubscribedChannelIds = {};
 		this.syncedMemberListGuildIds.clear();
 		this.clearSentMemberListSubscription();
@@ -989,9 +1509,12 @@ class MemberSidebar {
 		ranges: Array<[number, number]>,
 		forceResend = false,
 	): boolean {
+		if (Guilds.getGuild(guildId)?.visiting === true) {
+			return false;
+		}
 		const normalizedRanges = normalizeMemberListRanges(ranges);
 		const storageKey = this.resolveStorageKey(guildId, channelId);
-		const socket = GatewayConnection.socket;
+		const socket = GatewaySessions.foregroundConnection.socket;
 		const guildSubscriptions = this.listSubscribedChannelIds[guildId];
 		const currentSubscribedChannelId = guildSubscriptions == null ? undefined : guildSubscriptions[storageKey];
 		const shouldSendUpdate =
@@ -1011,6 +1534,7 @@ class MemberSidebar {
 							active: true,
 							...(shouldBootstrapGuildSync ? {sync: true} : {}),
 							member_list_channels: {[channelId]: normalizedRanges},
+							member_list_ops: MEMBER_LIST_OPS_PROTOCOL,
 						},
 					},
 				});
@@ -1019,6 +1543,7 @@ class MemberSidebar {
 				this.sentMemberListChannelId = channelId;
 				this.sentMemberListRanges = normalizedRanges;
 				this.syncedMemberListGuildIds.add(guildId);
+				this.cancelOrderedResync(this.orderedLists.get(this.getListUpdateBatchKey(guildId, storageKey)));
 			}
 		}
 		this.applyLocalChannelSubscription(guildId, channelId, normalizedRanges);
@@ -1036,6 +1561,8 @@ class MemberSidebar {
 		const existingList = guildLists[storageKey];
 		if (!existingList) {
 			guildLists[storageKey] = this.createEmptyListState(normalizedRanges);
+		} else if (this.seededListKeys.has(this.getListUpdateBatchKey(guildId, storageKey))) {
+			guildLists[storageKey] = {...existingList, requestedRanges: normalizedRanges};
 		} else {
 			guildLists[storageKey] = this.pruneListStateToRanges({
 				listState: existingList,
@@ -1043,21 +1570,6 @@ class MemberSidebar {
 			});
 		}
 		this.lists = {...this.lists, [guildId]: guildLists};
-	}
-
-	unsubscribeFromChannel(
-		guildId: string,
-		channelId: string,
-		clearLocalSubscription = true,
-		ownerId?: string | null,
-	): void {
-		this.clearChannelSubscription({
-			guildId,
-			channelId,
-			clearLocalSubscription,
-			ownerId,
-			updateGateway: true,
-		});
 	}
 
 	releaseMemberListSubscription(guildId: string, channelId: string, ownerId: string): void {
@@ -1100,12 +1612,13 @@ class MemberSidebar {
 			return;
 		}
 		if (updateGateway) {
-			const socket = GatewayConnection.socket;
+			const socket = GatewaySessions.foregroundConnection.socket;
 			if (socket != null && socket.isConnected() === true) {
 				socket.updateGuildSubscriptions({
 					subscriptions: {
 						[guildId]: {
 							member_list_channels: {[channelId]: []},
+							member_list_ops: MEMBER_LIST_OPS_PROTOCOL,
 						},
 					},
 				});
@@ -1113,6 +1626,7 @@ class MemberSidebar {
 		}
 		this.clearListSubscribedChannel(guildId, storageKey);
 		this.clearPendingListUpdateBatch(guildId, storageKey);
+		this.clearOrderedList(this.getListUpdateBatchKey(guildId, storageKey));
 		const existingGuildLists = this.lists[guildId] ?? {};
 		const existingList = existingGuildLists[storageKey];
 		if (existingList && clearLocalSubscription) {
@@ -1174,22 +1688,6 @@ class MemberSidebar {
 		return this.activeMemberListSubscription != null;
 	}
 
-	getVisibleItems(guildId: string, listId: string, rowRange: [number, number]): Array<MemberListItem> {
-		const listState = this.getList(guildId, listId);
-		if (!listState) {
-			return [];
-		}
-		const [start, end] = rowRange;
-		const items: Array<MemberListItem> = [];
-		for (let i = start; i <= end; i++) {
-			const item = listState.items.get(i);
-			if (item) {
-				items.push(item);
-			}
-		}
-		return items;
-	}
-
 	getList(guildId: string, channelId: string): MemberListState | undefined {
 		return this.lists[guildId]?.[this.resolveStorageKey(guildId, channelId)];
 	}
@@ -1206,20 +1704,20 @@ class MemberSidebar {
 		return areNormalizedMemberListRangesCovered(normalizeMemberListRanges(ranges), listState.subscribedRanges);
 	}
 
-	getMemberCount(guildId: string, listId: string): number {
-		return this.getList(guildId, listId)?.memberCount ?? 0;
-	}
-
-	getOnlineCount(guildId: string, listId: string): number {
-		return this.getList(guildId, listId)?.onlineCount ?? 0;
-	}
-
 	getPresence(guildId: string, listId: string, userId: string): StatusType | null {
 		const listState = this.getList(guildId, listId);
 		if (!listState) {
 			return null;
 		}
 		return listState.presences.get(userId) ?? null;
+	}
+
+	isMobile(guildId: string, listId: string, userId: string): boolean | null {
+		const listState = this.getList(guildId, listId);
+		if (!listState?.presences.has(userId)) {
+			return null;
+		}
+		return listState.mobileUserIds.has(userId);
 	}
 
 	getCustomStatus(guildId: string, listId: string, userId: string): CustomStatus | null | undefined {
@@ -1301,6 +1799,7 @@ class MemberSidebar {
 				items: new Map(),
 				membersByUserId: new Map(),
 				presences: new Map(),
+				mobileUserIds: new Set(),
 				customStatuses: new Map(),
 			};
 		}
@@ -1313,10 +1812,14 @@ class MemberSidebar {
 			prunedMembersByUserId.set(item.data.userId, item.data.member);
 		}
 		const prunedPresences = new Map<string, StatusType>();
+		const prunedMobileUserIds = new Set<string>();
 		const prunedCustomStatuses = new Map<string, CustomStatus | null>();
 		for (const [userId, status] of listState.presences) {
 			if (retainedUserIds.has(userId)) {
 				prunedPresences.set(userId, status);
+				if (listState.mobileUserIds.has(userId)) {
+					prunedMobileUserIds.add(userId);
+				}
 			}
 		}
 		for (const [userId, customStatus] of listState.customStatuses) {
@@ -1341,6 +1844,7 @@ class MemberSidebar {
 			items: prunedItems,
 			membersByUserId: prunedMembersByUserId,
 			presences: prunedPresences,
+			mobileUserIds: prunedMobileUserIds,
 			customStatuses: prunedCustomStatuses,
 		};
 	}
@@ -1389,8 +1893,10 @@ class MemberSidebar {
 			requestedRanges: normalizeMemberListRanges(requestedRanges),
 			subscribedRanges: EMPTY_MEMBER_LIST_RANGES,
 			presences: new Map(),
+			mobileUserIds: new Set(),
 			customStatuses: new Map(),
 			knownCustomStatuses: new Map(),
+			motion: {seq: 0, ...STILL_MOTION},
 		};
 	}
 
@@ -1421,7 +1927,14 @@ class MemberSidebar {
 		};
 	}
 
+	private rememberListChannel(guildId: string, listId: string, channelId: string): void {
+		const key = this.getListUpdateBatchKey(guildId, listId);
+		this.listChannelsByRecency.delete(key);
+		this.listChannelsByRecency.set(key, {guildId, listId, channelId});
+	}
+
 	private setListSubscribedChannel(guildId: string, listId: string, channelId: string): void {
+		this.rememberListChannel(guildId, listId, channelId);
 		const guildSubscriptions = this.listSubscribedChannelIds[guildId] ?? {};
 		if (guildSubscriptions[listId] === channelId) {
 			if (!this.listSubscribedChannelIds[guildId]) {

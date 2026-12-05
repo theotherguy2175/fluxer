@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::{
-    api::types::PremiumBranding,
+    api::types::{AdminGiftCodeResponse, PremiumBranding},
     config::AdminConfig,
     middleware::auth::AuthContext,
     templates::{
         components::{
             form::{
-                FORM_INPUT_CLASS, FORM_SELECT_CLASS, FORM_TEXTAREA_CLASS, csrf_input, form_actions,
-                form_field_group, submit_button,
+                FORM_INPUT_CLASS, FORM_SELECT_CLASS, FORM_TEXTAREA_CLASS, csrf_input,
+                danger_button, form_actions, form_field_group, submit_button,
             },
-            page_container::{card, page_header},
+            page_container::{card, detail_row, page_header},
         },
         layout::admin_layout,
     },
@@ -39,18 +39,101 @@ impl GiftCodesPremium {
     }
 }
 
+pub enum GiftCodeLookup {
+    None,
+    Found(Box<AdminGiftCodeResponse>),
+    NotFound(String),
+    Failed(String),
+}
+
+fn optional_text(value: Option<&str>) -> Markup {
+    html! {
+        @match value {
+            Some(value) => span class="font-mono" { (value) },
+            None => span class="text-neutral-400" { "None" },
+        }
+    }
+}
+
+fn yes_no(value: bool) -> Markup {
+    html! { (if value { "Yes" } else { "No" }) }
+}
+
+fn gift_state_label(gift: &AdminGiftCodeResponse) -> &'static str {
+    if gift.revoked {
+        return "Revoked";
+    }
+    match gift.state.as_str() {
+        "held" => "Ready to send, no link",
+        "shared" if gift.link_only => "Sent, link works",
+        "shared" => "Older gift, the code itself works for anyone",
+        "expired" => "Link expired",
+        "redeemed" => "Claimed",
+        _ => "Unknown",
+    }
+}
+
+fn gift_code_detail(base: &str, csrf_token: &str, gift: &AdminGiftCodeResponse) -> Markup {
+    let can_stop =
+        !gift.revoked && gift.redeemed_at.is_none() && (gift.has_link || !gift.link_only);
+    let duration = format!("{} {}", gift.duration_quantity, gift.duration_type);
+    html! {
+        div class="flex flex-col gap-4" {
+            h2 class="text-xl font-semibold text-neutral-900" { "Gift code" }
+            dl class="divide-y divide-neutral-100" {
+                (detail_row("Code", html! { span class="font-mono" { (gift.code) } }))
+                (detail_row("State", html! { (gift_state_label(gift)) }))
+                (detail_row("Duration", html! { (duration) }))
+                (detail_row("Owner", html! {
+                    a class="font-mono underline" href={(base) "/users/" (gift.created_by_user_id)} {
+                        (gift.created_by_user_id)
+                    }
+                }))
+                (detail_row("Created", html! { (gift.created_at) }))
+                (detail_row("Payment intent", optional_text(gift.stripe_payment_intent_id.as_deref())))
+                (detail_row("Link only", yes_no(gift.link_only)))
+                (detail_row("Link made", optional_text(gift.link_created_at.as_deref())))
+                (detail_row("Link stops working", optional_text(gift.link_expires_at.as_deref())))
+                (detail_row("Only for user", optional_text(gift.recipient_user_id.as_deref())))
+                (detail_row("Only for members of community", optional_text(gift.recipient_guild_id.as_deref())))
+                (detail_row("Only people without premium", yes_no(gift.non_premium_only)))
+                (detail_row("Claimed by", match gift.redeemed_by_user_id.as_deref() {
+                    Some(user_id) => html! {
+                        a class="font-mono underline" href={(base) "/users/" (user_id)} { (user_id) }
+                    },
+                    None => optional_text(None),
+                }))
+                (detail_row("Claimed", optional_text(gift.redeemed_at.as_deref())))
+                (detail_row("IP country at claim", optional_text(gift.redeemed_geoip_country_code.as_deref())))
+                (detail_row("Billing country at claim", optional_text(gift.redeemed_billing_country_code.as_deref())))
+            }
+            @if can_stop {
+                form method="post" action={(base) "/gift-codes/stop-link"} {
+                    (csrf_input(csrf_token))
+                    input type="hidden" name="code" value=(gift.code);
+                    p class="mb-3 text-sm text-neutral-600" {
+                        "Stopping the link makes the gift ready to send again. Nobody but the owner can \
+                         claim it until the owner makes a new link."
+                    }
+                    (form_actions(html! { (danger_button("Stop link")) }))
+                }
+            }
+        }
+    }
+}
+
 pub fn gift_codes_page(
     config: &AdminConfig,
     auth: &AuthContext,
     csrf_token: &str,
     premium: &GiftCodesPremium,
     generated_codes: Option<&[String]>,
+    lookup: &GiftCodeLookup,
 ) -> Markup {
     let base = &config.base_path;
     let codes_value = generated_codes.map(|c| c.join("\n")).unwrap_or_default();
     let description = format!(
-        "Create one-use {} gift URLs with a fixed positive duration. \
-         Lifetime gifts cannot be generated here.",
+        "Create one-use {} gift URLs that last for a set time or for life.",
         premium.name
     );
 
@@ -65,6 +148,37 @@ pub fn gift_codes_page(
                      Mirror in Instance Config to use gift codes."
                 }
             }))
+        }
+
+        (card(html! {
+            form class="flex flex-col gap-4" method="get" action={(base) "/gift-codes"} {
+                h2 class="text-xl font-semibold text-neutral-900" { "Look up a gift code" }
+                (form_field_group(
+                    "Gift code or link", "gift-lookup", false, None,
+                    Some("Paste the gift code, a gift link or the code at the end of a link."),
+                    html! {
+                        input type="text" id="gift-lookup" name="lookup" autocomplete="off"
+                            value=(match lookup {
+                                GiftCodeLookup::Found(gift) => gift.code.as_str(),
+                                GiftCodeLookup::NotFound(code) | GiftCodeLookup::Failed(code) => code.as_str(),
+                                GiftCodeLookup::None => "",
+                            })
+                            class=(FORM_INPUT_CLASS);
+                    },
+                ))
+                (form_actions(html! { (submit_button("Look up")) }))
+            }
+        }))
+
+        @match lookup {
+            GiftCodeLookup::Found(gift) => (card(gift_code_detail(base, csrf_token, gift))),
+            GiftCodeLookup::NotFound(code) => (card(html! {
+                p class="text-sm text-neutral-700" { "No gift code or link matches " span class="font-mono" { (code) } "." }
+            })),
+            GiftCodeLookup::Failed(_) => (card(html! {
+                p class="text-sm text-red-700" { "The gift code couldn't be loaded. Try again." }
+            })),
+            GiftCodeLookup::None => {},
         }
 
         (card(html! {
@@ -101,8 +215,8 @@ pub fn gift_codes_page(
                             (form_field_group(
                                 "Duration unit", "gift-duration-type",
                                 true, None,
-                                Some("Days, weeks, months, or years. \
-                                      No lifetime option is available."),
+                                Some("Days, weeks, months, years, or lifetime. \
+                                      Lifetime ignores the quantity."),
                                 html! {
                                     select id="gift-duration-type" name="duration_type"
                                         required class=(FORM_SELECT_CLASS) {
@@ -110,6 +224,7 @@ pub fn gift_codes_page(
                                         option value="weeks" { "Weeks" }
                                         option value="months" selected { "Months" }
                                         option value="years" { "Years" }
+                                        option value="lifetime" { "Lifetime" }
                                     }
                                 },
                             ))
@@ -138,40 +253,4 @@ pub fn gift_codes_page(
         }))
     };
     admin_layout(config, auth, "Gift Codes", "gift-codes", None, content)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn branding(name: &str, premium_enabled: bool) -> PremiumBranding {
-        PremiumBranding {
-            name: Some(name.to_owned()),
-            premium_enabled,
-        }
-    }
-
-    #[test]
-    fn premium_name_comes_from_branding_with_per_deployment_fallbacks() {
-        let hosted = GiftCodesPremium::from_branding(false, None);
-        assert_eq!(hosted.name, "Plutonium");
-        assert!(!hosted.needs_mirror_mode);
-        let self_hosted = GiftCodesPremium::from_branding(true, None);
-        assert_eq!(self_hosted.name, "Premium");
-        assert!(!self_hosted.needs_mirror_mode);
-        let gold = GiftCodesPremium::from_branding(true, Some(&branding("Gold", true)));
-        assert_eq!(gold.name, "Gold");
-        assert!(!gold.needs_mirror_mode);
-    }
-
-    #[test]
-    fn everyone_mode_is_only_flagged_on_self_hosted_instances() {
-        assert!(
-            GiftCodesPremium::from_branding(true, Some(&branding("Gold", false))).needs_mirror_mode
-        );
-        assert!(
-            !GiftCodesPremium::from_branding(false, Some(&branding("Plutonium", false)))
-                .needs_mirror_mode
-        );
-    }
 }

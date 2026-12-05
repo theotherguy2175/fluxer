@@ -17,12 +17,12 @@ import {
 import {createInvalidResponseError, KVClientError, KVClientErrorCode} from '@pkgs/kv_client/src/KVClientError';
 import {resolveKVClusterConnection} from '@pkgs/kv_client/src/KVClusterConnection';
 import {
-	createStringEntriesFromPairs,
 	createZSetMembersFromScorePairs,
 	normalizeScoreBound,
 	parseRangeByScoreArguments,
 	parseSetArguments,
 } from '@pkgs/kv_client/src/KVCommandArguments';
+import {type KVCommandClient, KVConnectionPool, type KVConnectionStats} from '@pkgs/kv_client/src/KVConnectionPool';
 import {runSlotBatches, splitIntoSlotBatches} from '@pkgs/kv_client/src/KVHashSlots';
 import {KVPipeline} from '@pkgs/kv_client/src/KVPipeline';
 import {KVSubscription} from '@pkgs/kv_client/src/KVSubscription';
@@ -64,52 +64,6 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
 	return 1
 end
 return 0
-`;
-const RENEW_SNOWFLAKE_SCRIPT = `
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-	redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
-	return 1
-end
-return 0
-`;
-const TRY_CONSUME_TOKENS_SCRIPT = `
-${DECODE_BUCKET_STATE_SCRIPT}
-local key = KEYS[1]
-local now = tonumber(ARGV[1])
-local requested = tonumber(ARGV[2])
-local maxTokens = tonumber(ARGV[3])
-local refillRate = tonumber(ARGV[4])
-local refillIntervalMs = tonumber(ARGV[5])
-
-local data = redis.call('GET', key)
-local tokens = maxTokens
-local lastRefill = now
-
-if data then
-	tokens, lastRefill = decodeBucketState(data, 'tokens', 'lastRefill')
-end
-
-local elapsed = now - lastRefill
-if elapsed >= refillIntervalMs then
-	local intervals = math.floor(elapsed / refillIntervalMs)
-	local tokensToAdd = intervals * refillRate
-	if tokensToAdd > 0 then
-		tokens = math.min(maxTokens, tokens + tokensToAdd)
-		lastRefill = now
-	end
-end
-
-local consumed = 0
-if tokens >= requested then
-	consumed = requested
-	tokens = tokens - requested
-elseif tokens > 0 then
-	consumed = tokens
-	tokens = 0
-end
-
-redis.call('SET', key, cjson.encode({tokens = tokens, lastRefill = lastRefill}), 'EX', 3600)
-return consumed
 `;
 const CHECK_LEAKY_BUCKET_LIMIT_SCRIPT = `
 ${DECODE_BUCKET_STATE_SCRIPT}
@@ -275,12 +229,13 @@ return 1
 const SCRIPT_SHA_CACHE = new Map<string, string>();
 
 export class KVClient implements IKVProvider {
-	private readonly client: Redis | Cluster;
+	private readonly pool: KVConnectionPool;
+	private readonly bulk: KVConnectionPool;
 	private readonly config: ResolvedKVClientConfig;
 	private readonly logger: IKVLogger;
 	private readonly url: string;
 	private readonly timeoutMs: number;
-	private closed = false;
+	private closing: Promise<void> | null = null;
 
 	constructor(config: KVClientConfig | string) {
 		const resolvedConfig = resolveKVClientConfig(config);
@@ -288,53 +243,42 @@ export class KVClient implements IKVProvider {
 		this.url = resolvedConfig.url;
 		this.timeoutMs = resolvedConfig.timeoutMs;
 		this.logger = resolvedConfig.logger;
-		if (resolvedConfig.mode === 'cluster') {
-			this.client = this.createClusterClient(resolvedConfig);
-		} else {
-			this.client = new Redis(this.url, {
-				connectTimeout: this.timeoutMs,
-				commandTimeout: this.timeoutMs,
-				maxRetriesPerRequest: 1,
-				protocol: 2,
-				retryStrategy: createRetryStrategy(),
-			});
-		}
+		this.pool = new KVConnectionPool(
+			Array.from({length: resolvedConfig.poolSize}, () => this.createConnection(resolvedConfig.commandTimeoutMs)),
+			isTimeoutError,
+		);
+		this.bulk = new KVConnectionPool([this.createConnection(resolvedConfig.bulkCommandTimeoutMs)], isTimeoutError);
 	}
 
-	private createClusterClient(clusterConfig: ResolvedKVClientConfig): Cluster {
-		const {node, redisOptions} = resolveKVClusterConnection(clusterConfig.url);
+	private createConnection(commandTimeoutMs: number): KVCommandClient {
+		const options = {
+			connectTimeout: this.timeoutMs,
+			commandTimeout: commandTimeoutMs,
+			maxRetriesPerRequest: 1,
+			protocol: 2,
+		} as const;
+		if (this.config.mode !== 'cluster') {
+			return new Redis(this.url, {...options, retryStrategy: createRetryStrategy()});
+		}
+		const {node, redisOptions} = resolveKVClusterConnection(this.url);
 		return new Cluster([node], {
 			clusterRetryStrategy: createRetryStrategy(),
-			redisOptions: {
-				...redisOptions,
-				connectTimeout: clusterConfig.timeoutMs,
-				commandTimeout: clusterConfig.timeoutMs,
-				maxRetriesPerRequest: 1,
-				protocol: 2,
-			},
+			redisOptions: {...redisOptions, ...options},
 			scaleReads: 'master',
 		});
 	}
 
-	close(): void {
-		if (this.closed) {
-			return;
-		}
-		this.closed = true;
-		this.client.disconnect(false);
+	async close(): Promise<void> {
+		this.closing ??= Promise.all([this.pool.close(), this.bulk.close()]).then(() => undefined);
+		await this.closing;
 	}
 
-	async health(): Promise<boolean> {
-		try {
-			return (await this.execute('health', async () => this.client.ping())) === 'PONG';
-		} catch (error) {
-			this.logger.debug({error}, 'KV health check failed');
-			return false;
-		}
+	connectionStats(): Array<KVConnectionStats> {
+		return [...this.pool.stats('regular'), ...this.bulk.stats('bulk')];
 	}
 
 	async get(key: string): Promise<string | null> {
-		return await this.execute('get', async () => this.client.get(key));
+		return await this.execute('get', async (client) => client.get(key));
 	}
 
 	async set(key: string, value: string, ...args: Array<string | number>): Promise<string | null> {
@@ -346,30 +290,28 @@ export class KVClient implements IKVProvider {
 		if (options.useNx) {
 			modifiers.push('NX');
 		}
-		return await this.execute('set', async () => {
+		return await this.execute('set', async (client) => {
 			const result =
-				modifiers.length === 0
-					? await this.client.set(key, value)
-					: await this.client.call('SET', key, value, ...modifiers);
+				modifiers.length === 0 ? await client.set(key, value) : await client.call('SET', key, value, ...modifiers);
 			return parseSetReply(result, 'set', options.useNx);
 		});
 	}
 
 	async setex(key: string, ttlSeconds: number, value: string): Promise<void> {
-		await this.execute('setex', async () => {
-			parseSetReply(await this.client.setex(key, ttlSeconds, value), 'setex');
+		await this.execute('setex', async (client) => {
+			parseSetReply(await client.setex(key, ttlSeconds, value), 'setex');
 		});
 	}
 
 	async setnx(key: string, value: string, ttlSeconds?: number): Promise<boolean> {
 		if (ttlSeconds !== undefined) {
-			const result = await this.execute('setnx', async () => {
-				const commandResult = await this.client.call('SET', key, value, 'EX', ttlSeconds, 'NX');
+			const result = await this.execute('setnx', async (client) => {
+				const commandResult = await client.call('SET', key, value, 'EX', ttlSeconds, 'NX');
 				return parseSetReply(commandResult, 'setnx', true);
 			});
 			return result === 'OK';
 		}
-		const result = await this.execute('setnx', async () => this.client.setnx(key, value));
+		const result = await this.execute('setnx', async (client) => client.setnx(key, value));
 		return parseIntegerDecision(result, 'setnx');
 	}
 
@@ -377,14 +319,14 @@ export class KVClient implements IKVProvider {
 		if (keys.length === 0) {
 			return [];
 		}
-		return await this.execute('mget', async () => {
+		return await this.execute('mget', async (client) => {
 			const values = new Array<string | null>(keys.length);
 			const batches = this.splitBySlot(
 				keys.map((key, index) => ({key, index})),
 				(entry) => entry.key,
 			);
 			await runSlotBatches(batches, async (batch) => {
-				const batchValues = await this.client.mget(...batch.map((entry) => entry.key));
+				const batchValues = await client.mget(...batch.map((entry) => entry.key));
 				if (!Array.isArray(batchValues) || batchValues.length !== batch.length) {
 					throw createInvalidResponseError('mget', `${batch.length} values`);
 				}
@@ -396,60 +338,39 @@ export class KVClient implements IKVProvider {
 		});
 	}
 
-	async mset(...args: Array<string>): Promise<void> {
-		const entries = createStringEntriesFromPairs(args);
-		if (entries.length === 0) {
-			return;
-		}
-		await this.execute('mset', async () => {
-			const batches = this.splitBySlot(entries, (entry) => entry.key);
-			await runSlotBatches(batches, async (batch) => {
-				const result = await this.client.mset(...batch.flatMap((entry) => [entry.key, entry.value]));
-				parseSetReply(result, 'mset');
-			});
-		});
-	}
-
 	async del(...keys: Array<string>): Promise<number> {
 		if (keys.length === 0) {
 			return 0;
 		}
-		return await this.execute('del', async () => {
+		return await this.execute('del', async (client) => {
 			const deleted: Array<number> = [];
 			const batches = this.splitBySlot(keys, (key) => key);
 			await runSlotBatches(batches, async (batch) => {
-				deleted.push(await this.client.del(...batch));
+				deleted.push(await client.del(...batch));
 			});
 			return deleted.reduce((total, count) => total + count, 0);
 		});
 	}
 
 	async exists(key: string): Promise<number> {
-		return await this.execute('exists', async () => this.client.exists(key));
+		return await this.execute('exists', async (client) => client.exists(key));
 	}
 
 	async expire(key: string, ttlSeconds: number): Promise<number> {
-		return await this.execute('expire', async () => this.client.expire(key, ttlSeconds));
+		return await this.execute('expire', async (client) => client.expire(key, ttlSeconds));
 	}
 
 	async ttl(key: string): Promise<number> {
-		return await this.execute('ttl', async () => this.client.ttl(key));
+		return await this.execute('ttl', async (client) => client.ttl(key));
 	}
 
 	async incr(key: string): Promise<number> {
-		return await this.execute('incr', async () => this.client.incr(key));
-	}
-
-	async getex(key: string, ttlSeconds: number): Promise<string | null> {
-		return await this.execute('getex', async () => {
-			const result = await this.client.call('GETEX', key, 'EX', ttlSeconds);
-			return parseNullableStringReply(result, 'getex');
-		});
+		return await this.execute('incr', async (client) => client.incr(key));
 	}
 
 	async getdel(key: string): Promise<string | null> {
-		return await this.execute('getdel', async () => {
-			const result = await this.client.call('GETDEL', key);
+		return await this.execute('getdel', async (client) => {
+			const result = await client.call('GETDEL', key);
 			return parseNullableStringReply(result, 'getdel');
 		});
 	}
@@ -458,36 +379,26 @@ export class KVClient implements IKVProvider {
 		if (members.length === 0) {
 			return 0;
 		}
-		return await this.execute('sadd', async () => this.client.sadd(key, ...members));
+		return await this.execute('sadd', async (client) => client.sadd(key, ...members));
 	}
 
 	async srem(key: string, ...members: Array<string>): Promise<number> {
 		if (members.length === 0) {
 			return 0;
 		}
-		return await this.execute('srem', async () => this.client.srem(key, ...members));
+		return await this.execute('srem', async (client) => client.srem(key, ...members));
 	}
 
 	async smembers(key: string): Promise<Array<string>> {
-		return await this.execute('smembers', async () => this.client.smembers(key));
+		return await this.execute('smembers', async (client) => client.smembers(key));
 	}
 
 	async sismember(key: string, member: string): Promise<number> {
-		return await this.execute('sismember', async () => this.client.sismember(key, member));
+		return await this.execute('sismember', async (client) => client.sismember(key, member));
 	}
 
 	async scard(key: string): Promise<number> {
-		return await this.execute('scard', async () => this.client.scard(key));
-	}
-
-	async spop(key: string, count: number = 1): Promise<Array<string>> {
-		if (count <= 0) {
-			return [];
-		}
-		return await this.execute('spop', async () => {
-			const result = await this.client.spop(key, count);
-			return parsePoppedValues(result, 'spop', count);
-		});
+		return await this.execute('scard', async (client) => client.scard(key));
 	}
 
 	async zadd(key: string, ...scoreMembers: Array<number | string>): Promise<number> {
@@ -496,18 +407,18 @@ export class KVClient implements IKVProvider {
 		}
 		const members = createZSetMembersFromScorePairs(scoreMembers);
 		const args = members.flatMap((member) => [member.score, member.value]);
-		return await this.execute('zadd', async () => this.client.zadd(key, ...args));
+		return await this.execute('zadd', async (client) => client.zadd(key, ...args));
 	}
 
 	async zrem(key: string, ...members: Array<string>): Promise<number> {
 		if (members.length === 0) {
 			return 0;
 		}
-		return await this.execute('zrem', async () => this.client.zrem(key, ...members));
+		return await this.execute('zrem', async (client) => client.zrem(key, ...members));
 	}
 
 	async zcard(key: string): Promise<number> {
-		return await this.execute('zcard', async () => this.client.zcard(key));
+		return await this.execute('zcard', async (client) => client.zcard(key));
 	}
 
 	async zrangebyscore(
@@ -520,11 +431,11 @@ export class KVClient implements IKVProvider {
 		const minBound = normalizeScoreBound(min);
 		const maxBound = normalizeScoreBound(max);
 		if (options.limit === undefined) {
-			return await this.execute('zrangebyscore', async () => this.client.zrangebyscore(key, minBound, maxBound));
+			return await this.execute('zrangebyscore', async (client) => client.zrangebyscore(key, minBound, maxBound));
 		}
 		const {offset, count} = options.limit;
-		return await this.execute('zrangebyscore', async () =>
-			this.client.zrangebyscore(key, minBound, maxBound, 'LIMIT', offset, count),
+		return await this.execute('zrangebyscore', async (client) =>
+			client.zrangebyscore(key, minBound, maxBound, 'LIMIT', offset, count),
 		);
 	}
 
@@ -532,55 +443,58 @@ export class KVClient implements IKVProvider {
 		if (values.length === 0) {
 			return await this.llen(key);
 		}
-		return await this.execute('rpush', async () => this.client.rpush(key, ...values));
+		return await this.execute('rpush', async (client) => client.rpush(key, ...values));
 	}
 
 	async lpop(key: string, count?: number): Promise<Array<string>> {
 		if (count !== undefined && count <= 0) {
 			return [];
 		}
-		return await this.execute('lpop', async () => {
+		return await this.execute('lpop', async (client) => {
 			if (count !== undefined) {
-				return parsePoppedValues(await this.client.lpop(key, count), 'lpop', count);
+				return parsePoppedValues(await client.lpop(key, count), 'lpop', count);
 			}
-			const single = parseNullableStringReply(await this.client.lpop(key), 'lpop');
+			const single = parseNullableStringReply(await client.lpop(key), 'lpop');
 			return single === null ? [] : [single];
 		});
 	}
 
 	async llen(key: string): Promise<number> {
-		return await this.execute('llen', async () => this.client.llen(key));
+		return await this.execute('llen', async (client) => client.llen(key));
 	}
 
 	async lrange(key: string, start: number, stop: number): Promise<Array<string>> {
-		return await this.execute('lrange', async () => this.client.lrange(key, start, stop));
+		return await this.execute('lrange', async (client) => client.lrange(key, start, stop));
 	}
 
 	async ltrim(key: string, start: number, stop: number): Promise<void> {
-		await this.execute('ltrim', async () => this.client.ltrim(key, start, stop));
+		await this.execute('ltrim', async (client) => client.ltrim(key, start, stop));
 	}
 
 	async hset(key: string, field: string, value: string): Promise<number> {
-		return await this.execute('hset', async () => this.client.hset(key, field, value));
+		return await this.execute('hset', async (client) => client.hset(key, field, value));
 	}
 
 	async hdel(key: string, ...fields: Array<string>): Promise<number> {
 		if (fields.length === 0) {
 			return 0;
 		}
-		return await this.execute('hdel', async () => this.client.hdel(key, ...fields));
-	}
-
-	async hget(key: string, field: string): Promise<string | null> {
-		return await this.execute('hget', async () => this.client.hget(key, field));
+		return await this.execute('hdel', async (client) => client.hdel(key, ...fields));
 	}
 
 	async hgetall(key: string): Promise<Record<string, string>> {
-		return await this.execute('hgetall', async () => this.client.hgetall(key));
+		return await this.execute('hgetall', async (client) => client.hgetall(key));
+	}
+
+	async hmget(key: string, ...fields: Array<string>): Promise<Array<string | null>> {
+		if (fields.length === 0) {
+			return [];
+		}
+		return await this.execute('hmget', async (client) => client.hmget(key, ...fields));
 	}
 
 	async publish(channel: string, message: string): Promise<number> {
-		return await this.execute('publish', async () => this.client.publish(channel, message));
+		return await this.execute('publish', async (client) => client.publish(channel, message));
 	}
 
 	duplicate(): IKVSubscription {
@@ -594,8 +508,8 @@ export class KVClient implements IKVProvider {
 	}
 
 	async acquireLock(key: string, token: string, ttlSeconds: number): Promise<boolean> {
-		const result = await this.execute('acquireLock', async () => {
-			const commandResult = await this.client.call('SET', key, token, 'EX', ttlSeconds, 'NX');
+		const result = await this.execute('acquireLock', async (client) => {
+			const commandResult = await client.call('SET', key, token, 'EX', ttlSeconds, 'NX');
 			return parseSetReply(commandResult, 'acquireLock', true);
 		});
 		return result === 'OK';
@@ -611,18 +525,6 @@ export class KVClient implements IKVProvider {
 		return parseIntegerDecision(result, 'extendLock');
 	}
 
-	async renewSnowflakeNode(key: string, instanceId: string, ttlSeconds: number): Promise<boolean> {
-		const result = await this.executeScript(
-			'renewSnowflakeNode',
-			RENEW_SNOWFLAKE_SCRIPT,
-			1,
-			key,
-			instanceId,
-			ttlSeconds,
-		);
-		return parseIntegerDecision(result, 'renewSnowflakeNode');
-	}
-
 	async checkLeakyBucketLimit(key: string, limit: number, windowMs: number, cost: number): Promise<KVRateLimitResult> {
 		const result = await this.executeJsonScript(
 			'checkLeakyBucketLimit',
@@ -635,31 +537,6 @@ export class KVClient implements IKVProvider {
 			cost,
 		);
 		return parseRateLimitResult(result);
-	}
-
-	async tryConsumeTokens(
-		key: string,
-		requested: number,
-		maxTokens: number,
-		refillRate: number,
-		refillIntervalMs: number,
-	): Promise<number> {
-		const now = Date.now();
-		const result = await this.executeScript(
-			'tryConsumeTokens',
-			TRY_CONSUME_TOKENS_SCRIPT,
-			1,
-			key,
-			now,
-			requested,
-			maxTokens,
-			refillRate,
-			refillIntervalMs,
-		);
-		if (!isNonNegativeSafeInteger(result) || result > requested) {
-			throw createInvalidResponseError('tryConsumeTokens', 'an integer token count within the requested amount');
-		}
-		return result;
 	}
 
 	async scheduleBulkDeletion(queueKey: string, secondaryKey: string, score: number, value: string): Promise<void> {
@@ -734,20 +611,24 @@ export class KVClient implements IKVProvider {
 	}
 
 	async scan(pattern: string, count: number): Promise<Array<string>> {
-		return await this.execute('scan', async () => {
-			const limit = Math.max(1, Math.floor(count));
-			let cursor = '0';
-			const keys: Array<string> = [];
-			do {
-				const [nextCursor, batch] = await this.client.scan(cursor, 'MATCH', pattern, 'COUNT', limit);
-				cursor = nextCursor;
-				keys.push(...batch);
-				if (keys.length >= limit) {
-					break;
-				}
-			} while (cursor !== '0');
-			return keys.slice(0, limit);
-		});
+		return await this.execute(
+			'scan',
+			async (client) => {
+				const limit = Math.max(1, Math.floor(count));
+				let cursor = '0';
+				const keys: Array<string> = [];
+				do {
+					const [nextCursor, batch] = await client.scan(cursor, 'MATCH', pattern, 'COUNT', limit);
+					cursor = nextCursor;
+					keys.push(...batch);
+					if (keys.length >= limit) {
+						break;
+					}
+				} while (cursor !== '0');
+				return keys.slice(0, limit);
+			},
+			this.bulk,
+		);
 	}
 
 	isClustered(): boolean {
@@ -760,9 +641,9 @@ export class KVClient implements IKVProvider {
 
 	pipeline(): IKVPipeline {
 		return new KVPipeline({
-			createCommander: () => {
+			run: async (exec) => {
 				this.assertOpen();
-				return this.client.pipeline();
+				return await this.pool.run(async (client) => exec(client.pipeline()));
 			},
 			normalizeError: (command, error) => this.normalizeError(command, error),
 			mode: 'pipeline',
@@ -771,26 +652,30 @@ export class KVClient implements IKVProvider {
 
 	multi(): IKVPipeline {
 		return new KVPipeline({
-			createCommander: () => {
+			run: async (exec) => {
 				this.assertOpen();
-				return this.client.multi();
+				return await this.bulk.run(async (client) => exec(client.multi()));
 			},
 			normalizeError: (command, error) => this.normalizeError(command, error),
 			mode: 'multi',
 		});
 	}
 
-	private async execute<T>(command: string, fn: () => Promise<T>): Promise<T> {
+	private async execute<T>(
+		command: string,
+		fn: (client: KVCommandClient) => Promise<T>,
+		pool: KVConnectionPool = this.pool,
+	): Promise<T> {
 		try {
 			this.assertOpen();
-			return await fn();
+			return await pool.run(fn);
 		} catch (error) {
 			throw this.normalizeError(command, error);
 		}
 	}
 
 	private assertOpen(): void {
-		if (this.closed) {
+		if (this.closing !== null) {
 			throw new Error('KV client is closed');
 		}
 	}
@@ -801,18 +686,7 @@ export class KVClient implements IKVProvider {
 		keyCount: number,
 		...args: Array<string | number>
 	): Promise<unknown> {
-		return await this.execute(command, async () => this.evalCachedScript(script, keyCount, args));
-	}
-
-	private async evalCachedScript(script: string, keyCount: number, args: Array<string | number>): Promise<unknown> {
-		try {
-			return await this.client.evalsha(getScriptSha(script), keyCount, ...args);
-		} catch (error) {
-			if (!isNoScriptError(error)) {
-				throw error;
-			}
-			return await this.client.eval(script, keyCount, ...args);
-		}
+		return await this.execute(command, async (client) => evalCachedScript(client, script, keyCount, args));
 	}
 
 	private async executeJsonScript(
@@ -846,6 +720,22 @@ export class KVClient implements IKVProvider {
 			code: KVClientErrorCode.REQUEST_FAILED,
 			message: `KV request failed (${command}): ${getErrorMessage(error)}`,
 		});
+	}
+}
+
+async function evalCachedScript(
+	client: KVCommandClient,
+	script: string,
+	keyCount: number,
+	args: Array<string | number>,
+): Promise<unknown> {
+	try {
+		return await client.evalsha(getScriptSha(script), keyCount, ...args);
+	} catch (error) {
+		if (!isNoScriptError(error)) {
+			throw error;
+		}
+		return await client.eval(script, keyCount, ...args);
 	}
 }
 

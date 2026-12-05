@@ -21,13 +21,16 @@ import {ReactionTooltip} from '@app/features/messaging/components/popouts/Reacti
 import {ReactionImage} from '@app/features/messaging/components/ReactionImage';
 import {useMessageReactions as useMessageReactionsSnapshot} from '@app/features/messaging/hooks/useMessageReactionStore';
 import type {Message} from '@app/features/messaging/models/MessagingMessage';
+import {createEnclosingMessageReturnFocusRef} from '@app/features/messaging/utils/MessageNodeSelectors';
 import {getEmojiName, getReactionKey, useEmojiURL} from '@app/features/messaging/utils/ReactionUtils';
+import {remFromPx} from '@app/features/theme/layout/RemFromPx';
 import {EmojiContextMenuItems} from '@app/features/ui/action_menu/items/EmojiContextMenuItems';
 import * as ContextMenuCommands from '@app/features/ui/commands/ContextMenuCommands';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import {Popout} from '@app/features/ui/popover/PopoverPopout';
 import KeyboardMode from '@app/features/ui/state/KeyboardMode';
 import MobileLayout from '@app/features/ui/state/MobileLayout';
+import {getFormattingLocale} from '@app/features/user/utils/LocaleUtils';
 import type {MessageReaction} from '@fluxer/schema/src/domains/message/MessageResponseSchemas';
 import {msg, plural} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react/macro';
@@ -35,7 +38,7 @@ import {SmileyIcon} from '@phosphor-icons/react';
 import {clsx} from 'clsx';
 import {AnimatePresence, motion} from 'framer-motion';
 import {observer} from 'mobx-react-lite';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
 const PRESS_TO_REMOVE_REACTION_DESCRIPTOR = msg({
 	message: 'press to remove reaction',
@@ -198,7 +201,7 @@ const MessageReactionItem = observer(
 									transition={{duration: Accessibility.useReducedMotion ? 0 : 0.2}}
 									data-flx="channel.message-reactions.message-reaction-item.div"
 								>
-									{getCachedNumberFormat(i18n.locale).format(reaction.count)}
+									{getCachedNumberFormat(getFormattingLocale()).format(reaction.count)}
 								</motion.div>
 							</AnimatePresence>
 						</div>
@@ -268,6 +271,7 @@ export const MessageReactions = observer(
 		const {i18n} = useLingui();
 		const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
 		const addReactionButtonRef = useRef<HTMLButtonElement>(null);
+		const reactionPickerReturnFocusRef = useMemo(() => createEnclosingMessageReturnFocusRef(addReactionButtonRef), []);
 		const permissions = useMessagePermissions(message);
 		const handlers = createMessageActionHandlers(message, {i18n, channel: permissions?.channel});
 		const reactions = useMessageReactionsSnapshot(message.id);
@@ -301,7 +305,10 @@ export const MessageReactions = observer(
 		}, [emojiPickerOpen, onPopoutToggle]);
 		const hasReactions = reactions.length > 0;
 		return (
-			<div className={styles.reactionsGrid} data-flx="channel.message-reactions.reactions-grid">
+			<div
+				className={clsx(styles.reactionsGrid, styles.uniformRows)}
+				data-flx="channel.message-reactions.reactions-grid"
+			>
 				{reactions.map((reaction) => (
 					<MessageReactionItem
 						key={getReactionKey(message.id, reaction.emoji)}
@@ -330,7 +337,7 @@ export const MessageReactions = observer(
 									onClick={handleEmojiPickerOpen}
 									data-flx="channel.message-reactions.add-reaction-button.emoji-picker-open"
 								>
-									<SmileyIcon size={20} weight="fill" data-flx="channel.message-reactions.smiley-icon" />
+									<SmileyIcon size={remFromPx(20)} weight="fill" data-flx="channel.message-reactions.smiley-icon" />
 								</button>
 							</FocusRing>
 							<ExpressionPickerSheet
@@ -354,6 +361,7 @@ export const MessageReactions = observer(
 							)}
 							position="right-start"
 							uniqueId={`emoji_picker-reactions-${message.id}`}
+							returnFocusRef={reactionPickerReturnFocusRef}
 							shouldAutoUpdate={false}
 							animationType="none"
 							onOpen={handleEmojiPickerOpen}
@@ -371,7 +379,7 @@ export const MessageReactions = observer(
 									data-action="message-add-reaction-button"
 									data-flx="channel.message-reactions.add-reaction-button"
 								>
-									<SmileyIcon size={20} weight="fill" data-flx="channel.message-reactions.smiley-icon--2" />
+									<SmileyIcon size={remFromPx(20)} weight="fill" data-flx="channel.message-reactions.smiley-icon--2" />
 								</button>
 							</FocusRing>
 						</Popout>

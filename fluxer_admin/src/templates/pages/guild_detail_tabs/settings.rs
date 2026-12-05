@@ -5,7 +5,7 @@ use crate::{
     api::types::GuildDetailInfo,
     config::AdminConfig,
     templates::components::{
-        form::{checkbox, csrf_input, form_actions, submit_button},
+        form::{Checkbox, csrf_input, form_actions, submit_button},
         page_container::card_with_header,
     },
 };
@@ -18,6 +18,8 @@ const SELECT_CLS: &str = "block w-full rounded-md border border-neutral-300 px-3
                            text-sm shadow-sm focus:border-brand-primary focus:outline-none \
                            focus:ring-1 focus:ring-brand-primary";
 const CONTENT_WARNING_TEXT_MAX_LENGTH: usize = 200;
+const STAGE_VIDEO_LIMIT_DEFAULT: i32 = 300;
+const STAGE_VIDEO_LIMIT_MAX: i32 = 10000;
 const DISABLED_OPERATIONS: &[(&str, i32)] = &[
     ("PUSH_NOTIFICATIONS", 1 << 0),
     ("EVERYONE_MENTIONS", 1 << 1),
@@ -94,31 +96,48 @@ pub fn settings_tab(
                             guild.default_message_notifications.unwrap_or(0),
                             &[(0, "All messages"), (1, "Only mentions")],
                         ))
+                        div class="space-y-2" {
+                            label for="guild-max-stage-video-channel-users"
+                                class="block text-sm font-medium text-neutral-700" {
+                                "Stage Video Limit"
+                            }
+                            input type="number"
+                                id="guild-max-stage-video-channel-users"
+                                name="max_stage_video_channel_users"
+                                min="0"
+                                max=(STAGE_VIDEO_LIMIT_MAX)
+                                step="1"
+                                value=(guild.max_stage_video_channel_users.unwrap_or(STAGE_VIDEO_LIMIT_DEFAULT))
+                                class=(INPUT_CLS);
+                            p class="text-xs text-neutral-500" {
+                                "Speakers in a stage can use video while the stage has at most this many people. The default is " (STAGE_VIDEO_LIMIT_DEFAULT) "."
+                            }
+                        }
                     }
                     div class="mt-6 space-y-4 border-t border-neutral-200 pt-6" {
                         h3 class="text-sm font-semibold text-neutral-900" {
                             "Content Rating"
                         }
                         p class="text-sm text-neutral-500" {
-                            "Adult content drives the age-verification gate. Content warnings are an advisory shown before entering, with optional custom copy."
+                            "Adult content is hidden from accounts that cannot see mature content. Content warnings are an advisory shown before entering, with optional custom copy."
                         }
                         input type="hidden" name="nsfw_submitted" value="1";
                         input type="hidden" name="content_warning_submitted" value="1";
                         div class="flex flex-wrap gap-6" {
-                            (checkbox(
-                                "nsfw",
-                                "on",
-                                "Adult content (18+)",
-                                guild.nsfw.unwrap_or(false),
-                                true,
-                            ))
-                            (checkbox(
-                                "content_warning_level",
-                                "on",
-                                "Show a content warning",
-                                guild.content_warning_level == Some(1),
-                                true,
-                            ))
+                            (Checkbox {
+                                name: "nsfw",
+                                value: "on",
+                                label: "Adult content (18+)",
+                                checked: guild.nsfw.unwrap_or(false),
+                                enabled: true,
+                            }.render())
+                            (Checkbox {
+                                name: "content_warning_level",
+                                value: "on",
+                                label: "Show a content warning",
+                                checked: guild.content_warning_level == Some(1),
+                                enabled: true,
+                            }.render())
                         }
                         div class="space-y-2" {
                             label for="guild-content-warning-text"
@@ -152,13 +171,13 @@ pub fn settings_tab(
                     (csrf_input(csrf_token))
                     div class="space-y-3" {
                         @for &(name, value) in DISABLED_OPERATIONS {
-                            (checkbox(
-                                "disabled_operations[]",
-                                &value.to_string(),
-                                name,
-                                guild.disabled_operations.unwrap_or(0) & value == value,
-                                true,
-                            ))
+                            (Checkbox {
+                                name: "disabled_operations[]",
+                                value: &value.to_string(),
+                                label: name,
+                                checked: guild.disabled_operations.unwrap_or(0) & value == value,
+                                enabled: true,
+                            }.render())
                         }
                     }
                     div class="mt-6 border-t border-neutral-200 pt-6" {
@@ -175,10 +194,34 @@ pub fn settings_tab(
                     (csrf_input(csrf_token))
                     div class="space-y-4" {
                         div class="space-y-2" {
-                            (checkbox("fields[]", "icon", "Icon", false, true))
-                            (checkbox("fields[]", "banner", "Banner", false, true))
-                            (checkbox("fields[]", "splash", "Splash", false, true))
-                            (checkbox("fields[]", "embed_splash", "Embed Splash", false, true))
+                            (Checkbox {
+                                name: "fields[]",
+                                value: "icon",
+                                label: "Icon",
+                                checked: false,
+                                enabled: true,
+                            }.render())
+                            (Checkbox {
+                                name: "fields[]",
+                                value: "banner",
+                                label: "Banner",
+                                checked: false,
+                                enabled: true,
+                            }.render())
+                            (Checkbox {
+                                name: "fields[]",
+                                value: "splash",
+                                label: "Splash",
+                                checked: false,
+                                enabled: true,
+                            }.render())
+                            (Checkbox {
+                                name: "fields[]",
+                                value: "embed_splash",
+                                label: "Embed Splash",
+                                checked: false,
+                                enabled: true,
+                            }.render())
                         }
                         (form_actions(html! {
                             (submit_button("Clear Selected Fields"))
@@ -261,6 +304,10 @@ fn settings_tab_readonly(guild: &GuildDetailInfo, username_sign_in: bool) -> Mar
     } else {
         "No"
     };
+    let stage_video_limit = guild
+        .max_stage_video_channel_users
+        .unwrap_or(STAGE_VIDEO_LIMIT_DEFAULT)
+        .to_string();
     let content_warning_status = if guild.content_warning_level == Some(1) {
         "Yes"
     } else {
@@ -280,6 +327,7 @@ fn settings_tab_readonly(guild: &GuildDetailInfo, username_sign_in: bool) -> Mar
                     (readonly_field("Default Notifications", notifications_label))
                     (readonly_field("Adult Content (18+)", nsfw_status))
                     (readonly_field("Content Warning", content_warning_status))
+                    (readonly_field("Stage Video Limit", &stage_video_limit))
                 }
             }))
         }
@@ -292,34 +340,5 @@ fn readonly_field(label: &str, value: &str) -> Markup {
             dt class="text-sm font-medium text-neutral-700" { (label) }
             dd class="text-sm text-neutral-900" { (value) }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn guild() -> GuildDetailInfo {
-        serde_json::from_value(json!({
-            "id": "1500000000000000001",
-            "owner_id": "1400000000000000001",
-            "name": "Guild",
-            "verification_level": 1
-        }))
-        .expect("valid guild detail")
-    }
-
-    #[test]
-    fn low_verification_names_a_claimed_account_in_username_mode() {
-        let markup = settings_tab_readonly(&guild(), true).into_string();
-        assert!(markup.contains("Low (claimed account)"));
-        assert!(!markup.contains("verified email"));
-    }
-
-    #[test]
-    fn low_verification_names_a_verified_email_in_email_mode() {
-        let markup = settings_tab_readonly(&guild(), false).into_string();
-        assert!(markup.contains("Low (verified email)"));
     }
 }

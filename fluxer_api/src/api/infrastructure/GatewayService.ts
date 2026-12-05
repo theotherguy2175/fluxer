@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type {ChannelID, GuildID, MessageID, RoleID, UserID} from '@app/api/BrandedTypes';
-import {createChannelID, createGuildID, createRoleID, createUserID} from '@app/api/BrandedTypes';
+import {createChannelID, createUserID} from '@app/api/BrandedTypes';
 import {SYSTEM_USER_ID} from '@app/api/constants/Core';
 import type {GatewayDispatchEvent} from '@app/api/constants/Gateway';
 import {GatewayRpcClient} from '@app/api/infrastructure/GatewayRpcClient';
@@ -12,7 +12,6 @@ import {
 	callCallerRpcParams,
 	type GatewayChannelMention,
 	type GatewayGuildMemoryStats,
-	type GatewayMentionSources,
 	type GatewayMentionSourcesPage,
 	type GatewayNodeStats,
 	type GatewayVoiceStateCounts,
@@ -20,7 +19,9 @@ import {
 	type GuildChannelAuthContext,
 } from '@app/api/infrastructure/IGatewayService';
 import {Logger} from '@app/api/Logger';
+import {chunkArray} from '@app/api/utils/ArrayUtils';
 import {APIErrorCodes} from '@fluxer/constants/src/ApiErrorCodes';
+import type {StageInstanceRemoveReason, StageVoiceTransition} from '@fluxer/constants/src/StageConstants';
 import {CallAlreadyExistsError} from '@fluxer/errors/src/domains/channel/CallAlreadyExistsError';
 import {InvalidChannelTypeForCallError} from '@fluxer/errors/src/domains/channel/InvalidChannelTypeForCallError';
 import {NoActiveCallError} from '@fluxer/errors/src/domains/channel/NoActiveCallError';
@@ -31,7 +32,16 @@ import {GatewayTimeoutError} from '@fluxer/errors/src/domains/core/GatewayTimeou
 import {MissingPermissionsError} from '@fluxer/errors/src/domains/core/MissingPermissionsError';
 import {ServiceUnavailableError} from '@fluxer/errors/src/domains/core/ServiceUnavailableError';
 import {UnknownGuildError} from '@fluxer/errors/src/domains/guild/UnknownGuildError';
+import {ChannelMustBeStageError} from '@fluxer/errors/src/domains/stage/ChannelMustBeStageError';
+import {StageChannelsUnavailableError} from '@fluxer/errors/src/domains/stage/StageChannelsUnavailableError';
+import {StageFullError} from '@fluxer/errors/src/domains/stage/StageFullError';
+import {StageRequestQueueFullError} from '@fluxer/errors/src/domains/stage/StageRequestQueueFullError';
+import {StageSpeakersFullError} from '@fluxer/errors/src/domains/stage/StageSpeakersFullError';
+import {StageUnavailableError} from '@fluxer/errors/src/domains/stage/StageUnavailableError';
+import {UnknownStageInstanceError} from '@fluxer/errors/src/domains/stage/UnknownStageInstanceError';
+import {UserNotInStageError} from '@fluxer/errors/src/domains/stage/UserNotInStageError';
 import {UserNotInVoiceError} from '@fluxer/errors/src/domains/user/UserNotInVoiceError';
+import {FluxerError} from '@fluxer/errors/src/FluxerError';
 import type {ChannelResponse} from '@fluxer/schema/src/domains/channel/ChannelSchemas';
 import type {GuildMemberResponse} from '@fluxer/schema/src/domains/guild/GuildMemberSchemas';
 import type {GuildResponse} from '@fluxer/schema/src/domains/guild/GuildResponseSchemas';
@@ -52,12 +62,82 @@ const GATEWAY_ERROR_TO_DOMAIN_ERROR: Record<string, () => Error> = {
 	[GatewayRpcMethodErrorCodes.TARGET_MISSING_CONNECT]: () => new MissingPermissionsError(),
 	[GatewayRpcMethodErrorCodes.INVALID_PARAMS]: () => new BadRequestError({code: APIErrorCodes.INVALID_FORM_BODY}),
 	[GatewayRpcMethodErrorCodes.BATCH_TOO_LARGE]: () => new BadRequestError({code: APIErrorCodes.INVALID_FORM_BODY}),
+	[GatewayRpcMethodErrorCodes.TIMEOUT]: () => new GatewayTimeoutError(),
+	[GatewayRpcMethodErrorCodes.GUILD_OVERLOADED]: () => new ServiceUnavailableError({headers: {'Retry-After': '1'}}),
+	[GatewayRpcMethodErrorCodes.OVERLOADED]: () => new ServiceUnavailableError(),
+	[GatewayRpcMethodErrorCodes.NO_RESPONDERS]: () => new ServiceUnavailableError(),
+	[GatewayRpcMethodErrorCodes.NOT_STAGE]: () => new ChannelMustBeStageError(),
+	[GatewayRpcMethodErrorCodes.NOT_IN_CHANNEL]: () => new UserNotInStageError(),
+	[GatewayRpcMethodErrorCodes.SPEAKERS_FULL]: () => new StageSpeakersFullError(),
+	[GatewayRpcMethodErrorCodes.QUEUE_FULL]: () => new StageRequestQueueFullError(),
+	[GatewayRpcMethodErrorCodes.TIMED_OUT]: () => new MissingPermissionsError(),
+	[GatewayRpcMethodErrorCodes.NOT_LIVE]: () => new UnknownStageInstanceError(),
+	[GatewayRpcMethodErrorCodes.STAGE_FULL]: () => new StageFullError(),
+	[GatewayRpcMethodErrorCodes.STAGE_UNAVAILABLE]: () => new StageUnavailableError(),
+	[GatewayRpcMethodErrorCodes.STAGE_CHANNELS_UNAVAILABLE]: () => new StageChannelsUnavailableError(),
 };
+
+const UNKNOWN_METHOD_PREFIX = 'Unknown method';
+
+export interface StageInstanceWire {
+	id: string;
+	guild_id: string;
+	channel_id: string;
+	topic: string;
+	privacy_level: number;
+	discoverable_disabled: boolean;
+	guild_scheduled_event_id: string | null;
+}
+
+export interface VoiceStageUpdateParams {
+	guildId: GuildID;
+	channelId: ChannelID;
+	targetId: UserID;
+	actorId: UserID;
+	suppress?: boolean;
+	requestTimestamp?: string | null;
+	actorCanMute: boolean;
+	actorCanRequest: boolean;
+	actorIsModerator: boolean;
+	targetIsBot: boolean;
+}
+
+export interface VoiceStageUpdateResult {
+	transition: StageVoiceTransition;
+}
+
+export interface StageVoiceIdentity {
+	userId: UserID;
+	connectionId: string;
+	room: string;
+}
+
+export interface GatewayVoiceStateWire {
+	guild_id: string | null;
+	channel_id: string | null;
+	user_id: string;
+	connection_id?: string | null;
+	session_id?: string;
+	mute: boolean;
+	deaf: boolean;
+	self_mute: boolean;
+	self_deaf: boolean;
+	self_video?: boolean;
+	self_stream?: boolean;
+	suppress?: boolean;
+	request_to_speak_timestamp?: string | null;
+	[key: string]: unknown;
+}
 
 interface DispatchGuildParams {
 	guildId: GuildID;
 	event: GatewayDispatchEvent;
 	data: unknown;
+}
+
+interface DispatchGuildManyParams {
+	guildId: GuildID;
+	events: Array<{event: GatewayDispatchEvent; data: unknown}>;
 }
 
 interface DispatchPresenceParams {
@@ -72,28 +152,12 @@ interface ClearPushChannelNotificationsParams {
 	messageId: MessageID;
 }
 
-interface GuildDataParams {
+interface GuildUserParams {
 	guildId: GuildID;
 	userId: UserID;
 }
 
 interface GuildAuthContextParams {
-	guildId: GuildID;
-	userId: UserID;
-	channelId?: ChannelID;
-}
-
-interface GuildMemberParams {
-	guildId: GuildID;
-	userId: UserID;
-}
-
-interface HasMemberParams {
-	guildId: GuildID;
-	userId: UserID;
-}
-
-interface UserPermissionsParams {
 	guildId: GuildID;
 	userId: UserID;
 	channelId?: ChannelID;
@@ -113,16 +177,6 @@ interface CanManageRolesParams {
 	roleId: RoleID;
 }
 
-interface AssignableRolesParams {
-	guildId: GuildID;
-	userId: UserID;
-}
-
-interface MaxRolePositionParams {
-	guildId: GuildID;
-	userId: UserID;
-}
-
 interface MembersWithRoleParams {
 	guildId: GuildID;
 	roleId: RoleID;
@@ -134,11 +188,6 @@ interface CheckTargetMemberParams {
 	targetUserId: UserID;
 }
 
-interface ViewableChannelsParams {
-	guildId: GuildID;
-	userId: UserID;
-}
-
 interface CategoryChannelCountParams {
 	guildId: GuildID;
 	categoryId: ChannelID;
@@ -146,26 +195,6 @@ interface CategoryChannelCountParams {
 
 interface ChannelCountParams {
 	guildId: GuildID;
-}
-
-interface UsersToMentionByRolesParams {
-	guildId: GuildID;
-	channelId: ChannelID;
-	roleIds: Array<RoleID>;
-	authorId: UserID;
-}
-
-interface UsersToMentionByUserIdsParams {
-	guildId: GuildID;
-	channelId: ChannelID;
-	userIds: Array<UserID>;
-	authorId: UserID;
-}
-
-interface AllUsersToMentionParams {
-	guildId: GuildID;
-	channelId: ChannelID;
-	authorId: UserID;
 }
 
 interface ResolveAllMentionsParams {
@@ -188,16 +217,6 @@ interface ResolveChannelMentionsParams {
 	channelIds: Array<ChannelID>;
 }
 
-interface JoinGuildParams {
-	userId: UserID;
-	guildId: GuildID;
-}
-
-interface LeaveGuildParams {
-	userId: UserID;
-	guildId: GuildID;
-}
-
 interface TerminateSessionParams {
 	userId: UserID;
 	sessionIdHashes: Array<string>;
@@ -212,12 +231,6 @@ interface UpdateMemberVoiceParams {
 	userId: UserID;
 	mute: boolean;
 	deaf: boolean;
-}
-
-interface DisconnectVoiceUserParams {
-	guildId: GuildID;
-	userId: UserID;
-	connectionId: string | null;
 }
 
 interface MoveMemberParams {
@@ -245,29 +258,39 @@ type PendingRequest<T> = {
 	timeoutId: NodeJS.Timeout | null;
 };
 
+type SettleableRequest = Omit<PendingRequest<unknown>, 'resolve'>;
+
+type BatchEntry<T> = [string, Array<PendingRequest<T>>];
+
+interface BatchLane<T> {
+	readonly method: string;
+	readonly pending: Map<string, Array<PendingRequest<T>>>;
+	timeout: NodeJS.Timeout | null;
+	active: number;
+	readonly run: (entry: BatchEntry<T>) => Promise<void>;
+}
+
+interface GuildMemberResult {
+	success: boolean;
+	memberData?: GuildMemberResponse;
+}
+
 export class GatewayService {
 	private rpcClient: GatewayRpcClient;
-	private pendingGuildDataRequests = new Map<string, Array<PendingRequest<GuildResponse>>>();
-	private pendingGuildMemberRequests = new Map<
-		string,
-		Array<
-			PendingRequest<{
-				success: boolean;
-				memberData?: GuildMemberResponse;
-			}>
-		>
-	>();
-	private pendingPermissionRequests = new Map<string, Array<PendingRequest<boolean>>>();
-	private pendingAuthContextRequests = new Map<string, Array<PendingRequest<GuildChannelAuthContext>>>();
+	private readonly guildDataLane = this.createLane<GuildResponse>('guild.get_data', (entry) =>
+		this.processGuildDataEntry(entry),
+	);
+	private readonly guildMemberLane = this.createLane<GuildMemberResult>('guild.get_member', (entry) =>
+		this.processGuildMemberEntry(entry),
+	);
+	private readonly permissionLane = this.createLane<boolean>('guild.check_permission', (entry) =>
+		this.processPermissionEntry(entry),
+	);
+	private readonly authContextLane = this.createLane<GuildChannelAuthContext>('guild.get_auth_context', (entry) =>
+		this.processAuthContextEntry(entry),
+	);
+	private readonly lanes = [this.guildDataLane, this.guildMemberLane, this.permissionLane, this.authContextLane];
 	private pendingBatchRequestCount = 0;
-	private guildDataBatchTimeout: NodeJS.Timeout | null = null;
-	private guildMemberBatchTimeout: NodeJS.Timeout | null = null;
-	private permissionBatchTimeout: NodeJS.Timeout | null = null;
-	private authContextBatchTimeout: NodeJS.Timeout | null = null;
-	private activeGuildDataRequests = 0;
-	private activeGuildMemberRequests = 0;
-	private activePermissionRequests = 0;
-	private activeAuthContextRequests = 0;
 	private authContextUnsupportedUntil = 0;
 	private readonly BATCH_DELAY_MS = ms('5 milliseconds');
 	private readonly MAX_PENDING_BATCH_REQUESTS = 2000;
@@ -287,26 +310,22 @@ export class GatewayService {
 		}
 	}
 
+	private async stageCall<T>(method: string, params: Record<string, unknown>): Promise<T> {
+		try {
+			return await this.rpcClient.call<T>(method, params);
+		} catch (error) {
+			if (error instanceof GatewayRpcMethodError && error.code.startsWith(UNKNOWN_METHOD_PREFIX)) {
+				throw new StageUnavailableError();
+			}
+			throw this.transformGatewayError(error);
+		}
+	}
+
 	private transformGatewayError(error: unknown): Error {
 		if (error instanceof GatewayRpcMethodError) {
 			const createError = GATEWAY_ERROR_TO_DOMAIN_ERROR[error.code];
 			if (createError) {
 				return createError();
-			}
-			if (error.code === GatewayRpcMethodErrorCodes.TIMEOUT) {
-				return new GatewayTimeoutError();
-			}
-			if (error.code === GatewayRpcMethodErrorCodes.GUILD_OVERLOADED) {
-				return new ServiceUnavailableError({headers: {'Retry-After': '1'}});
-			}
-			if (error.code === GatewayRpcMethodErrorCodes.OVERLOADED) {
-				return new ServiceUnavailableError();
-			}
-			if (error.code === GatewayRpcMethodErrorCodes.NO_RESPONDERS) {
-				return new ServiceUnavailableError();
-			}
-			if (error.code === GatewayRpcMethodErrorCodes.INTERNAL_ERROR) {
-				return new BadGatewayError();
 			}
 			return new BadGatewayError();
 		}
@@ -316,26 +335,14 @@ export class GatewayService {
 		return error instanceof Error ? error : new Error(String(error));
 	}
 
-	private logBatchFailures(method: string, failures: Array<PromiseRejectedResult>): void {
-		if (failures.length === 0) {
+	private logBatchFailure(method: string, key: string, error: Error): void {
+		if (error instanceof FluxerError && error.status < 500) {
 			return;
 		}
-		const reasonCounts = new Map<string, number>();
-		for (const failure of failures) {
-			const reason = failure.reason instanceof Error ? failure.reason.message : String(failure.reason);
-			reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
-		}
-		const reasonSummary = Array.from(reasonCounts.entries())
-			.sort(([, a], [, b]) => b - a)
-			.slice(0, 3)
-			.map(([reason, count]) => ({reason, count}));
-		Logger.error(
-			{method, failureCount: failures.length, reasonSummary},
-			`[gateway-batch] ${method} batch operation failed`,
-		);
+		Logger.error({method, key, error}, `[gateway-batch] ${method} batch operation failed`);
 	}
 
-	private settlePendingRequest<T>(request: PendingRequest<T>, settle: () => void): void {
+	private settlePendingRequest(request: SettleableRequest, settle: () => void): void {
 		if (request.settled) {
 			return;
 		}
@@ -354,49 +361,23 @@ export class GatewayService {
 		}
 	}
 
-	private rejectPendingRequests<T>(requests: Array<PendingRequest<T>>, error: Error): void {
+	private rejectPendingRequests(requests: ReadonlyArray<SettleableRequest>, error: Error): void {
 		for (const request of requests) {
 			this.settlePendingRequest(request, () => request.reject(error));
 		}
 	}
 
-	private scheduleGuildDataBatch(): void {
-		if (this.guildDataBatchTimeout || this.activeGuildDataRequests >= this.MAX_BATCH_CONCURRENCY) {
-			return;
-		}
-		this.guildDataBatchTimeout = setTimeout(() => {
-			this.guildDataBatchTimeout = null;
-			this.processGuildDataQueue();
-		}, this.BATCH_DELAY_MS);
+	private createLane<T>(method: string, run: (entry: BatchEntry<T>) => Promise<void>): BatchLane<T> {
+		return {method, pending: new Map(), timeout: null, active: 0, run};
 	}
 
-	private scheduleGuildMemberBatch(): void {
-		if (this.guildMemberBatchTimeout || this.activeGuildMemberRequests >= this.MAX_BATCH_CONCURRENCY) {
+	private scheduleBatch<T>(lane: BatchLane<T>): void {
+		if (lane.timeout || lane.active >= this.MAX_BATCH_CONCURRENCY) {
 			return;
 		}
-		this.guildMemberBatchTimeout = setTimeout(() => {
-			this.guildMemberBatchTimeout = null;
-			this.processGuildMemberQueue();
-		}, this.BATCH_DELAY_MS);
-	}
-
-	private schedulePermissionBatch(): void {
-		if (this.permissionBatchTimeout || this.activePermissionRequests >= this.MAX_BATCH_CONCURRENCY) {
-			return;
-		}
-		this.permissionBatchTimeout = setTimeout(() => {
-			this.permissionBatchTimeout = null;
-			this.processPermissionQueue();
-		}, this.BATCH_DELAY_MS);
-	}
-
-	private scheduleAuthContextBatch(): void {
-		if (this.authContextBatchTimeout || this.activeAuthContextRequests >= this.MAX_BATCH_CONCURRENCY) {
-			return;
-		}
-		this.authContextBatchTimeout = setTimeout(() => {
-			this.authContextBatchTimeout = null;
-			this.processAuthContextQueue();
+		lane.timeout = setTimeout(() => {
+			lane.timeout = null;
+			this.processQueue(lane);
 		}, this.BATCH_DELAY_MS);
 	}
 
@@ -415,135 +396,81 @@ export class GatewayService {
 		return entries;
 	}
 
-	private processGuildDataQueue(): void {
-		const availableSlots = this.MAX_BATCH_CONCURRENCY - this.activeGuildDataRequests;
+	private processQueue<T>(lane: BatchLane<T>): void {
+		const availableSlots = this.MAX_BATCH_CONCURRENCY - lane.active;
 		if (availableSlots <= 0) {
 			return;
 		}
-		const entries = this.takePendingEntries(this.pendingGuildDataRequests, availableSlots);
+		const entries = this.takePendingEntries(lane.pending, availableSlots);
 		if (entries.length === 0) {
 			return;
 		}
-		const totalGuildDataRequests = entries.reduce((sum, [, pending]) => sum + pending.length, 0);
+		const totalRequests = entries.reduce((sum, [, pending]) => sum + pending.length, 0);
 		Logger.debug(
-			`[gateway-batch] Processing guild.get_data batch: ${entries.length} unique requests (${totalGuildDataRequests} total)`,
+			`[gateway-batch] Processing ${lane.method} batch: ${entries.length} unique requests (${totalRequests} total)`,
 		);
 		for (const entry of entries) {
-			this.activeGuildDataRequests += 1;
-			void this.processGuildDataEntry(entry).finally(() => {
-				this.activeGuildDataRequests = Math.max(0, this.activeGuildDataRequests - 1);
-				if (this.pendingGuildDataRequests.size > 0) {
-					this.scheduleGuildDataBatch();
+			lane.active += 1;
+			void lane.run(entry).finally(() => {
+				lane.active = Math.max(0, lane.active - 1);
+				if (lane.pending.size > 0) {
+					this.scheduleBatch(lane);
 				}
 			});
 		}
-		if (this.pendingGuildDataRequests.size > 0) {
-			this.scheduleGuildDataBatch();
+		if (lane.pending.size > 0) {
+			this.scheduleBatch(lane);
 		}
 	}
 
-	private processGuildMemberQueue(): void {
-		const availableSlots = this.MAX_BATCH_CONCURRENCY - this.activeGuildMemberRequests;
-		if (availableSlots <= 0) {
-			return;
-		}
-		const entries = this.takePendingEntries(this.pendingGuildMemberRequests, availableSlots);
-		if (entries.length === 0) {
-			return;
-		}
-		const totalGuildMemberRequests = entries.reduce((sum, [, pending]) => sum + pending.length, 0);
-		Logger.debug(
-			`[gateway-batch] Processing guild.get_member batch: ${entries.length} unique requests (${totalGuildMemberRequests} total)`,
-		);
-		for (const entry of entries) {
-			this.activeGuildMemberRequests += 1;
-			void this.processGuildMemberEntry(entry).finally(() => {
-				this.activeGuildMemberRequests = Math.max(0, this.activeGuildMemberRequests - 1);
-				if (this.pendingGuildMemberRequests.size > 0) {
-					this.scheduleGuildMemberBatch();
-				}
-			});
-		}
-		if (this.pendingGuildMemberRequests.size > 0) {
-			this.scheduleGuildMemberBatch();
-		}
+	private enqueueBatchRequest<T>(lane: BatchLane<T>, key: string): Promise<T> {
+		return new Promise<T>((resolve, reject) => {
+			if (this.pendingBatchRequestCount >= this.MAX_PENDING_BATCH_REQUESTS) {
+				reject(new ServiceUnavailableError());
+				return;
+			}
+			const pendingRequest: PendingRequest<T> = {
+				resolve,
+				reject,
+				settled: false,
+				timeoutId: null,
+			};
+			pendingRequest.timeoutId = setTimeout(() => {
+				this.rejectPendingRequests([pendingRequest], new GatewayTimeoutError());
+				this.removePendingRequest(lane, key, pendingRequest);
+			}, this.PENDING_REQUEST_TIMEOUT_MS);
+			const pending = lane.pending.get(key) || [];
+			pending.push(pendingRequest);
+			lane.pending.set(key, pending);
+			this.pendingBatchRequestCount += 1;
+			Logger.debug(`[gateway-batch] Queued ${lane.method} request ${key}, total pending: ${pending.length}`);
+			this.scheduleBatch(lane);
+		});
 	}
 
-	private processPermissionQueue(): void {
-		const availableSlots = this.MAX_BATCH_CONCURRENCY - this.activePermissionRequests;
-		if (availableSlots <= 0) {
+	private removePendingRequest<T>(lane: BatchLane<T>, key: string, request: PendingRequest<T>): void {
+		const pending = lane.pending.get(key);
+		const index = pending ? pending.indexOf(request) : -1;
+		if (!pending || index < 0) {
 			return;
 		}
-		const entries = this.takePendingEntries(this.pendingPermissionRequests, availableSlots);
-		if (entries.length === 0) {
-			return;
-		}
-		const totalPermissionRequests = entries.reduce((sum, [, pending]) => sum + pending.length, 0);
-		Logger.debug(
-			`[gateway-batch] Processing guild.check_permission batch: ${entries.length} unique requests (${totalPermissionRequests} total)`,
-		);
-		for (const entry of entries) {
-			this.activePermissionRequests += 1;
-			void this.processPermissionEntry(entry).finally(() => {
-				this.activePermissionRequests = Math.max(0, this.activePermissionRequests - 1);
-				if (this.pendingPermissionRequests.size > 0) {
-					this.schedulePermissionBatch();
-				}
-			});
-		}
-		if (this.pendingPermissionRequests.size > 0) {
-			this.schedulePermissionBatch();
+		pending.splice(index, 1);
+		if (pending.length === 0) {
+			lane.pending.delete(key);
 		}
 	}
 
 	private rejectAllPendingBatchRequests(error: Error): void {
-		for (const pendingRequests of this.pendingGuildDataRequests.values()) {
-			this.rejectPendingRequests(pendingRequests, error);
+		for (const lane of this.lanes) {
+			for (const pendingRequests of lane.pending.values()) {
+				this.rejectPendingRequests(pendingRequests, error);
+			}
+			lane.pending.clear();
 		}
-		for (const pendingRequests of this.pendingGuildMemberRequests.values()) {
-			this.rejectPendingRequests(pendingRequests, error);
-		}
-		for (const pendingRequests of this.pendingPermissionRequests.values()) {
-			this.rejectPendingRequests(pendingRequests, error);
-		}
-		for (const pendingRequests of this.pendingAuthContextRequests.values()) {
-			this.rejectPendingRequests(pendingRequests, error);
-		}
-		this.pendingGuildDataRequests.clear();
-		this.pendingGuildMemberRequests.clear();
-		this.pendingPermissionRequests.clear();
-		this.pendingAuthContextRequests.clear();
 		this.pendingBatchRequestCount = 0;
 	}
 
-	private processAuthContextQueue(): void {
-		const availableSlots = this.MAX_BATCH_CONCURRENCY - this.activeAuthContextRequests;
-		if (availableSlots <= 0) {
-			return;
-		}
-		const entries = this.takePendingEntries(this.pendingAuthContextRequests, availableSlots);
-		if (entries.length === 0) {
-			return;
-		}
-		const totalAuthContextRequests = entries.reduce((sum, [, pending]) => sum + pending.length, 0);
-		Logger.debug(
-			`[gateway-batch] Processing guild.get_auth_context batch: ${entries.length} unique requests (${totalAuthContextRequests} total)`,
-		);
-		for (const entry of entries) {
-			this.activeAuthContextRequests += 1;
-			void this.processAuthContextEntry(entry).finally(() => {
-				this.activeAuthContextRequests = Math.max(0, this.activeAuthContextRequests - 1);
-				if (this.pendingAuthContextRequests.size > 0) {
-					this.scheduleAuthContextBatch();
-				}
-			});
-		}
-		if (this.pendingAuthContextRequests.size > 0) {
-			this.scheduleAuthContextBatch();
-		}
-	}
-
-	private async processGuildDataEntry([key, pending]: [string, Array<PendingRequest<GuildResponse>>]): Promise<void> {
+	private async processGuildDataEntry([key, pending]: BatchEntry<GuildResponse>): Promise<void> {
 		try {
 			const [guildIdStr, userIdStr, skipCheck] = key.split('-');
 			const guildId = BigInt(guildIdStr) as GuildID;
@@ -557,19 +484,11 @@ export class GatewayService {
 		} catch (error) {
 			const transformedError = this.transformGatewayError(error);
 			this.rejectPendingRequests(pending, transformedError);
-			this.logBatchFailures('guild.get_data', [{status: 'rejected', reason: error}]);
+			this.logBatchFailure('guild.get_data', key, transformedError);
 		}
 	}
 
-	private async processGuildMemberEntry([key, pending]: [
-		string,
-		Array<
-			PendingRequest<{
-				success: boolean;
-				memberData?: GuildMemberResponse;
-			}>
-		>,
-	]): Promise<void> {
+	private async processGuildMemberEntry([key, pending]: BatchEntry<GuildMemberResult>): Promise<void> {
 		try {
 			const [guildIdStr, userIdStr] = key.split('-');
 			const guildId = BigInt(guildIdStr) as GuildID;
@@ -587,11 +506,11 @@ export class GatewayService {
 		} catch (error) {
 			const transformedError = this.transformGatewayError(error);
 			this.rejectPendingRequests(pending, transformedError);
-			this.logBatchFailures('guild.get_member', [{status: 'rejected', reason: error}]);
+			this.logBatchFailure('guild.get_member', key, transformedError);
 		}
 	}
 
-	private async processPermissionEntry([key, pending]: [string, Array<PendingRequest<boolean>>]): Promise<void> {
+	private async processPermissionEntry([key, pending]: BatchEntry<boolean>): Promise<void> {
 		try {
 			const [guildIdStr, userIdStr, permissionStr, channelIdStr] = key.split('-');
 			const guildId = BigInt(guildIdStr) as GuildID;
@@ -610,14 +529,11 @@ export class GatewayService {
 		} catch (error) {
 			const transformedError = this.transformGatewayError(error);
 			this.rejectPendingRequests(pending, transformedError);
-			this.logBatchFailures('guild.check_permission', [{status: 'rejected', reason: error}]);
+			this.logBatchFailure('guild.check_permission', key, transformedError);
 		}
 	}
 
-	private async processAuthContextEntry([key, pending]: [
-		string,
-		Array<PendingRequest<GuildChannelAuthContext>>,
-	]): Promise<void> {
+	private async processAuthContextEntry([key, pending]: BatchEntry<GuildChannelAuthContext>): Promise<void> {
 		const [guildIdStr, userIdStr, channelIdStr] = key.split('-');
 		const guildId = BigInt(guildIdStr) as GuildID;
 		const userId = BigInt(userIdStr) as UserID;
@@ -636,7 +552,7 @@ export class GatewayService {
 			const transformedError = this.transformGatewayError(error);
 			if (!this.isAuthContextUnsupportedError(transformedError)) {
 				this.rejectPendingRequests(pending, transformedError);
-				this.logBatchFailures('guild.get_auth_context', [{status: 'rejected', reason: error}]);
+				this.logBatchFailure('guild.get_auth_context', key, transformedError);
 				return;
 			}
 			this.authContextUnsupportedUntil = Date.now() + this.AUTH_CONTEXT_FALLBACK_MS;
@@ -658,7 +574,6 @@ export class GatewayService {
 		} catch (error) {
 			const transformedError = this.transformGatewayError(error);
 			this.rejectPendingRequests(pending, transformedError);
-			this.logBatchFailures('guild.get_data', [{status: 'rejected', reason: error}]);
 		}
 	}
 
@@ -678,6 +593,14 @@ export class GatewayService {
 			guild_id: guildId.toString(),
 			event,
 			data,
+		});
+	}
+
+	async dispatchGuildMany({guildId, events}: DispatchGuildManyParams): Promise<void> {
+		if (events.length === 0) return;
+		await this.call('guild.dispatch_many', {
+			guild_id: guildId.toString(),
+			events,
 		});
 	}
 
@@ -713,29 +636,11 @@ export class GatewayService {
 		guildId: GuildID;
 		settings: unknown;
 	}): Promise<void> {
-		try {
-			await this.rpcClient.call('push.sync_user_guild_settings', {
-				user_id: userId.toString(),
-				guild_id: guildId.toString(),
-				user_guild_settings: settings,
-			});
-		} catch (error) {
-			if (!this.isPrivateScopeSyncUnsupportedError(guildId, error)) {
-				throw this.transformGatewayError(error);
-			}
-			Logger.warn(
-				{userId: userId.toString()},
-				'[gateway-rpc] push.sync_user_guild_settings rejected the private scope, gateway predates it',
-			);
-		}
-	}
-
-	private isPrivateScopeSyncUnsupportedError(guildId: GuildID, error: unknown): boolean {
-		return (
-			guildId === createGuildID(0n) &&
-			error instanceof GatewayRpcMethodError &&
-			error.code === GatewayRpcMethodErrorCodes.INVALID_PARAMS
-		);
+		await this.call('push.sync_user_guild_settings', {
+			user_id: userId.toString(),
+			guild_id: guildId.toString(),
+			user_guild_settings: settings,
+		});
 	}
 
 	async getGuildCounts(guildId: GuildID): Promise<{
@@ -790,35 +695,11 @@ export class GatewayService {
 		guildId,
 		userId,
 		skipMembershipCheck,
-	}: GuildDataParams & {
+	}: GuildUserParams & {
 		skipMembershipCheck?: boolean;
 	}): Promise<GuildResponse> {
 		const key = `${guildId.toString()}-${userId.toString()}-${skipMembershipCheck ? 'skip' : 'check'}`;
-		return new Promise<GuildResponse>((resolve, reject) => {
-			if (this.pendingBatchRequestCount >= this.MAX_PENDING_BATCH_REQUESTS) {
-				reject(new ServiceUnavailableError());
-				return;
-			}
-			const pendingRequest: PendingRequest<GuildResponse> = {
-				resolve,
-				reject,
-				settled: false,
-				timeoutId: null,
-			};
-			pendingRequest.timeoutId = setTimeout(() => {
-				const error = new GatewayTimeoutError();
-				this.rejectPendingRequests([pendingRequest], error);
-				this.removePendingGuildDataRequest(key, pendingRequest);
-			}, this.PENDING_REQUEST_TIMEOUT_MS);
-			const pending = this.pendingGuildDataRequests.get(key) || [];
-			pending.push(pendingRequest);
-			this.pendingGuildDataRequests.set(key, pending);
-			this.pendingBatchRequestCount += 1;
-			Logger.debug(
-				`[gateway-batch] Queued guild.get_data request for guild ${guildId.toString()}, user ${userId.toString()}, total pending: ${pending.length}`,
-			);
-			this.scheduleGuildDataBatch();
-		});
+		return this.enqueueBatchRequest(this.guildDataLane, key);
 	}
 
 	async getGuildAuthContext({guildId, userId, channelId}: GuildAuthContextParams): Promise<GuildChannelAuthContext> {
@@ -826,114 +707,15 @@ export class GatewayService {
 			return await this.getGuildAuthContextFromGuildData({guildId, userId, channelId});
 		}
 		const key = `${guildId.toString()}-${userId.toString()}-${channelId ? channelId.toString() : '0'}`;
-		return new Promise<GuildChannelAuthContext>((resolve, reject) => {
-			if (this.pendingBatchRequestCount >= this.MAX_PENDING_BATCH_REQUESTS) {
-				reject(new ServiceUnavailableError());
-				return;
-			}
-			const pendingRequest: PendingRequest<GuildChannelAuthContext> = {
-				resolve,
-				reject,
-				settled: false,
-				timeoutId: null,
-			};
-			pendingRequest.timeoutId = setTimeout(() => {
-				const error = new GatewayTimeoutError();
-				this.rejectPendingRequests([pendingRequest], error);
-				this.removePendingAuthContextRequest(key, pendingRequest);
-			}, this.PENDING_REQUEST_TIMEOUT_MS);
-			const pending = this.pendingAuthContextRequests.get(key) || [];
-			pending.push(pendingRequest);
-			this.pendingAuthContextRequests.set(key, pending);
-			this.pendingBatchRequestCount += 1;
-			this.scheduleAuthContextBatch();
-		});
+		return this.enqueueBatchRequest(this.authContextLane, key);
 	}
 
-	private removePendingAuthContextRequest(key: string, request: PendingRequest<GuildChannelAuthContext>): void {
-		const pending = this.pendingAuthContextRequests.get(key);
-		if (pending) {
-			const index = pending.indexOf(request);
-			if (index >= 0) {
-				pending.splice(index, 1);
-				if (pending.length === 0) {
-					this.pendingAuthContextRequests.delete(key);
-				}
-			}
-		}
-	}
-
-	private removePendingGuildDataRequest(key: string, request: PendingRequest<GuildResponse>): void {
-		const pending = this.pendingGuildDataRequests.get(key);
-		if (pending) {
-			const index = pending.indexOf(request);
-			if (index >= 0) {
-				pending.splice(index, 1);
-				if (pending.length === 0) {
-					this.pendingGuildDataRequests.delete(key);
-				}
-			}
-		}
-	}
-
-	async getGuildMember({guildId, userId}: GuildMemberParams): Promise<{
-		success: boolean;
-		memberData?: GuildMemberResponse;
-	}> {
+	async getGuildMember({guildId, userId}: GuildUserParams): Promise<GuildMemberResult> {
 		const key = `${guildId.toString()}-${userId.toString()}`;
-		return new Promise<{
-			success: boolean;
-			memberData?: GuildMemberResponse;
-		}>((resolve, reject) => {
-			if (this.pendingBatchRequestCount >= this.MAX_PENDING_BATCH_REQUESTS) {
-				reject(new ServiceUnavailableError());
-				return;
-			}
-			const pendingRequest: PendingRequest<{
-				success: boolean;
-				memberData?: GuildMemberResponse;
-			}> = {
-				resolve,
-				reject,
-				settled: false,
-				timeoutId: null,
-			};
-			pendingRequest.timeoutId = setTimeout(() => {
-				const error = new GatewayTimeoutError();
-				this.rejectPendingRequests([pendingRequest], error);
-				this.removePendingGuildMemberRequest(key, pendingRequest);
-			}, this.PENDING_REQUEST_TIMEOUT_MS);
-			const pending = this.pendingGuildMemberRequests.get(key) || [];
-			pending.push(pendingRequest);
-			this.pendingGuildMemberRequests.set(key, pending);
-			this.pendingBatchRequestCount += 1;
-			Logger.debug(
-				`[gateway-batch] Queued guild.get_member request for guild ${guildId.toString()}, user ${userId.toString()}, total pending: ${pending.length}`,
-			);
-			this.scheduleGuildMemberBatch();
-		});
+		return this.enqueueBatchRequest(this.guildMemberLane, key);
 	}
 
-	private removePendingGuildMemberRequest(
-		key: string,
-		request: PendingRequest<{
-			success: boolean;
-			memberData?: GuildMemberResponse;
-		}>,
-	): void {
-		const pending = this.pendingGuildMemberRequests.get(key);
-		if (pending) {
-			const index = pending.indexOf(request);
-			if (index >= 0) {
-				pending.splice(index, 1);
-				if (pending.length === 0) {
-					this.pendingGuildMemberRequests.delete(key);
-				}
-			}
-		}
-	}
-
-	async hasGuildMember({guildId, userId}: HasMemberParams): Promise<boolean> {
+	async hasGuildMember({guildId, userId}: GuildUserParams): Promise<boolean> {
 		const result = await this.call<{
 			has_member: boolean;
 		}>('guild.has_member', {
@@ -971,7 +753,7 @@ export class GatewayService {
 		}>('guild.list_members_cursor', {
 			guild_id: guildId.toString(),
 			limit,
-			...(after !== undefined && {after: after.toString()}),
+			...(after !== undefined && after > 0n && {after: after.toString()}),
 		});
 		return {
 			members: result.members ?? [],
@@ -1032,7 +814,7 @@ export class GatewayService {
 		};
 	}
 
-	async getUserPermissions({guildId, userId, channelId}: UserPermissionsParams): Promise<bigint> {
+	async getUserPermissions({guildId, userId, channelId}: GuildAuthContextParams): Promise<bigint> {
 		const result = await this.call<{
 			permissions: string;
 		}>('guild.get_user_permissions', {
@@ -1056,12 +838,8 @@ export class GatewayService {
 		if (guildIds.length === 0) {
 			return permissionsMap;
 		}
-		const batches: Array<Array<GuildID>> = [];
-		for (let index = 0; index < guildIds.length; index += USER_PERMISSIONS_BATCH_SIZE) {
-			batches.push(guildIds.slice(index, index + USER_PERMISSIONS_BATCH_SIZE));
-		}
 		const results = await Promise.all(
-			batches.map((batch) =>
+			chunkArray(guildIds, USER_PERMISSIONS_BATCH_SIZE).map((batch) =>
 				this.call<{
 					permissions: Array<{
 						guild_id: string;
@@ -1085,44 +863,7 @@ export class GatewayService {
 
 	async checkPermission({guildId, userId, permission, channelId}: CheckPermissionParams): Promise<boolean> {
 		const key = `${guildId.toString()}-${userId.toString()}-${permission.toString()}-${channelId?.toString() || '0'}`;
-		return new Promise<boolean>((resolve, reject) => {
-			if (this.pendingBatchRequestCount >= this.MAX_PENDING_BATCH_REQUESTS) {
-				reject(new ServiceUnavailableError());
-				return;
-			}
-			const pendingRequest: PendingRequest<boolean> = {
-				resolve,
-				reject,
-				settled: false,
-				timeoutId: null,
-			};
-			pendingRequest.timeoutId = setTimeout(() => {
-				const error = new GatewayTimeoutError();
-				this.rejectPendingRequests([pendingRequest], error);
-				this.removePendingPermissionRequest(key, pendingRequest);
-			}, this.PENDING_REQUEST_TIMEOUT_MS);
-			const pending = this.pendingPermissionRequests.get(key) || [];
-			pending.push(pendingRequest);
-			this.pendingPermissionRequests.set(key, pending);
-			this.pendingBatchRequestCount += 1;
-			Logger.debug(
-				`[gateway-batch] Queued guild.check_permission request for guild ${guildId.toString()}, user ${userId.toString()}, channel ${channelId?.toString() || 'none'}, permission ${permission.toString()}, total pending: ${pending.length}`,
-			);
-			this.schedulePermissionBatch();
-		});
-	}
-
-	private removePendingPermissionRequest(key: string, request: PendingRequest<boolean>): void {
-		const pending = this.pendingPermissionRequests.get(key);
-		if (pending) {
-			const index = pending.indexOf(request);
-			if (index >= 0) {
-				pending.splice(index, 1);
-				if (pending.length === 0) {
-					this.pendingPermissionRequests.delete(key);
-				}
-			}
-		}
+		return this.enqueueBatchRequest(this.permissionLane, key);
 	}
 
 	async canManageRoles({guildId, userId, targetUserId, roleId}: CanManageRolesParams): Promise<boolean> {
@@ -1148,26 +889,6 @@ export class GatewayService {
 		return result.can_manage;
 	}
 
-	async getAssignableRoles({guildId, userId}: AssignableRolesParams): Promise<Array<RoleID>> {
-		const result = await this.call<{
-			role_ids: Array<string>;
-		}>('guild.get_assignable_roles', {
-			guild_id: guildId.toString(),
-			user_id: userId.toString(),
-		});
-		return result.role_ids.map((id: string) => createRoleID(BigInt(id)));
-	}
-
-	async getUserMaxRolePosition({guildId, userId}: MaxRolePositionParams): Promise<number> {
-		const result = await this.call<{
-			position: number;
-		}>('guild.get_user_max_role_position', {
-			guild_id: guildId.toString(),
-			user_id: userId.toString(),
-		});
-		return result.position;
-	}
-
 	async getMembersWithRole({guildId, roleId}: MembersWithRoleParams): Promise<Array<UserID>> {
 		const result = await this.call<{
 			user_ids: Array<string>;
@@ -1189,7 +910,7 @@ export class GatewayService {
 		return result.can_manage;
 	}
 
-	async getViewableChannels({guildId, userId}: ViewableChannelsParams): Promise<Array<ChannelID>> {
+	async getViewableChannels({guildId, userId}: GuildUserParams): Promise<Array<ChannelID>> {
 		const result = await this.call<{
 			channel_ids: Array<string>;
 		}>('guild.get_viewable_channels', {
@@ -1197,103 +918,6 @@ export class GatewayService {
 			user_id: userId.toString(),
 		});
 		return result.channel_ids.map((id: string) => createChannelID(BigInt(id)));
-	}
-
-	async getUsersToMentionByRoles({
-		guildId,
-		channelId,
-		roleIds,
-		authorId,
-	}: UsersToMentionByRolesParams): Promise<Array<UserID>> {
-		const result = await this.call<{
-			user_ids: Array<string>;
-		}>('guild.get_users_to_mention_by_roles', {
-			guild_id: guildId.toString(),
-			channel_id: channelId.toString(),
-			role_ids: roleIds.map((id) => id.toString()),
-			author_id: authorId.toString(),
-		});
-		return result.user_ids.map((id: string) => createUserID(BigInt(id)));
-	}
-
-	async getUsersToMentionByUserIds({
-		guildId,
-		channelId,
-		userIds,
-		authorId,
-	}: UsersToMentionByUserIdsParams): Promise<Array<UserID>> {
-		const result = await this.call<{
-			user_ids: Array<string>;
-		}>('guild.get_users_to_mention_by_user_ids', {
-			guild_id: guildId.toString(),
-			channel_id: channelId.toString(),
-			user_ids: userIds.map((id) => id.toString()),
-			author_id: authorId.toString(),
-		});
-		return result.user_ids.map((id: string) => createUserID(BigInt(id)));
-	}
-
-	async getAllUsersToMention({guildId, channelId, authorId}: AllUsersToMentionParams): Promise<Array<UserID>> {
-		const result = await this.call<{
-			user_ids: Array<string>;
-		}>('guild.get_all_users_to_mention', {
-			guild_id: guildId.toString(),
-			channel_id: channelId.toString(),
-			author_id: authorId.toString(),
-		});
-		return result.user_ids.map((id: string) => createUserID(BigInt(id)));
-	}
-
-	async resolveAllMentions({
-		guildId,
-		channelId,
-		authorId,
-		mentionEveryone,
-		mentionHere,
-		roleIds,
-		userIds,
-	}: ResolveAllMentionsParams): Promise<Array<UserID>> {
-		const result = await this.call<{
-			user_ids: Array<string>;
-		}>('guild.resolve_all_mentions', {
-			guild_id: guildId.toString(),
-			channel_id: channelId.toString(),
-			author_id: authorId.toString(),
-			mention_everyone: mentionEveryone,
-			mention_here: mentionHere,
-			role_ids: roleIds.map((id) => id.toString()),
-			user_ids: userIds.map((id) => id.toString()),
-		});
-		return result.user_ids.map((id: string) => createUserID(BigInt(id)));
-	}
-
-	async resolveMentionSources({
-		guildId,
-		channelId,
-		authorId,
-		mentionEveryone,
-		mentionHere,
-		roleIds,
-		userIds,
-	}: ResolveAllMentionsParams): Promise<GatewayMentionSources> {
-		const result = await this.call<{
-			direct_user_ids: Array<string>;
-			role_user_ids: Array<string>;
-			everyone_user_ids: Array<string>;
-		}>('guild.resolve_mention_sources', {
-			guild_id: guildId.toString(),
-			channel_id: channelId.toString(),
-			author_id: authorId.toString(),
-			mention_everyone: mentionEveryone,
-			mention_here: mentionHere,
-			role_ids: roleIds.map((id) => id.toString()),
-			user_ids: userIds.map((id) => id.toString()),
-		});
-		return {
-			directUserIds: result.direct_user_ids.map((id: string) => createUserID(BigInt(id))),
-			roleUserIds: result.role_user_ids.map((id: string) => createUserID(BigInt(id))),
-			everyoneUserIds: result.everyone_user_ids.map((id: string) => createUserID(BigInt(id))),
-		};
 	}
 
 	async resolveMentionSourcesPage({
@@ -1353,15 +977,6 @@ export class GatewayService {
 		return result.channels ?? [];
 	}
 
-	async getVanityUrlChannel(guildId: GuildID): Promise<ChannelID | null> {
-		const result = await this.call<{
-			channel_id: string | null;
-		}>('guild.get_vanity_url_channel', {
-			guild_id: guildId.toString(),
-		});
-		return result.channel_id ? createChannelID(BigInt(result.channel_id)) : null;
-	}
-
 	async getFirstViewableTextChannel(guildId: GuildID): Promise<ChannelID | null> {
 		const result = await this.call<{
 			channel_id: string | null;
@@ -1371,14 +986,14 @@ export class GatewayService {
 		return result.channel_id ? createChannelID(BigInt(result.channel_id)) : null;
 	}
 
-	async joinGuild({userId, guildId}: JoinGuildParams): Promise<void> {
+	async joinGuild({userId, guildId}: GuildUserParams): Promise<void> {
 		await this.call('presence.join_guild', {
 			user_id: userId.toString(),
 			guild_id: guildId.toString(),
 		});
 	}
 
-	async leaveGuild({userId, guildId}: LeaveGuildParams): Promise<void> {
+	async leaveGuild({userId, guildId}: GuildUserParams): Promise<void> {
 		await this.call('presence.leave_guild', {
 			user_id: userId.toString(),
 			guild_id: guildId.toString(),
@@ -1410,14 +1025,6 @@ export class GatewayService {
 			deaf,
 		});
 		return {success: result.success};
-	}
-
-	async disconnectVoiceUser({guildId, userId, connectionId}: DisconnectVoiceUserParams): Promise<void> {
-		await this.call('guild.disconnect_voice_user', {
-			guild_id: guildId.toString(),
-			user_id: userId.toString(),
-			connection_id: connectionId,
-		});
 	}
 
 	async disconnectVoiceUserIfInChannel({
@@ -1485,6 +1092,121 @@ export class GatewayService {
 		return result;
 	}
 
+	async stageInstancePut({
+		guildId,
+		instance,
+		actorId,
+		promoteActor,
+		updateOnly = false,
+	}: {
+		guildId: GuildID;
+		instance: StageInstanceWire;
+		actorId: UserID | null;
+		promoteActor: boolean;
+		updateOnly?: boolean;
+	}): Promise<{actorPromoted: boolean}> {
+		const result = await this.stageCall<{ok: boolean; actor_promoted?: boolean}>('guild.stage_instance_put', {
+			guild_id: guildId.toString(),
+			instance,
+			actor_id: actorId?.toString() ?? null,
+			promote_actor: promoteActor,
+			update_only: updateOnly,
+		});
+		return {actorPromoted: result.actor_promoted === true};
+	}
+
+	async stageInstanceRemove({
+		guildId,
+		channelId,
+		instanceId,
+		reason,
+		disconnectAll,
+	}: {
+		guildId: GuildID;
+		channelId: ChannelID;
+		instanceId: bigint;
+		reason: StageInstanceRemoveReason;
+		disconnectAll: boolean;
+	}): Promise<void> {
+		await this.stageCall('guild.stage_instance_remove', {
+			guild_id: guildId.toString(),
+			channel_id: channelId.toString(),
+			instance_id: instanceId.toString(),
+			reason,
+			disconnect_all: disconnectAll,
+		});
+	}
+
+	async voiceStageUpdate(params: VoiceStageUpdateParams): Promise<VoiceStageUpdateResult> {
+		const body: Record<string, unknown> = {
+			guild_id: params.guildId.toString(),
+			channel_id: params.channelId.toString(),
+			target_id: params.targetId.toString(),
+			actor_id: params.actorId.toString(),
+			actor_can_mute: params.actorCanMute,
+			actor_can_request: params.actorCanRequest,
+			actor_is_moderator: params.actorIsModerator,
+			target_is_bot: params.targetIsBot,
+		};
+		if (params.suppress !== undefined) body['suppress'] = params.suppress;
+		if (params.requestTimestamp !== undefined) {
+			body['request_ts'] = params.requestTimestamp === null ? null : Date.parse(params.requestTimestamp);
+		}
+		const result = await this.stageCall<{
+			success: boolean;
+			transition?: StageVoiceTransition;
+			error?: string;
+		}>('guild.voice_stage_update', body);
+		if (!result.success) {
+			const createError = GATEWAY_ERROR_TO_DOMAIN_ERROR[result.error ?? ''];
+			throw createError ? createError() : new BadGatewayError();
+		}
+		return {transition: result.transition ?? 'none'};
+	}
+
+	async voiceStateGet({guildId, userId}: {guildId: GuildID; userId: UserID}): Promise<GatewayVoiceStateWire | null> {
+		const result = await this.call<{voice_state: GatewayVoiceStateWire | null} | null>('guild.get_voice_state', {
+			guild_id: guildId.toString(),
+			user_id: userId.toString(),
+		});
+		return result?.voice_state ?? null;
+	}
+
+	async voiceConfirmJoins({
+		guildId,
+		confirms,
+	}: {
+		guildId: GuildID;
+		confirms: ReadonlyArray<StageVoiceIdentity>;
+	}): Promise<Array<string>> {
+		const result = await this.stageCall<{unknown?: Array<string>}>('guild.voice_confirm_joins', {
+			guild_id: guildId.toString(),
+			confirms: confirms.map((confirm) => ({
+				user_id: confirm.userId.toString(),
+				connection_id: confirm.connectionId,
+				room: confirm.room,
+			})),
+		});
+		return result.unknown ?? [];
+	}
+
+	async voiceLeftBatch({
+		guildId,
+		leaves,
+	}: {
+		guildId: GuildID;
+		leaves: ReadonlyArray<StageVoiceIdentity>;
+	}): Promise<void> {
+		await this.stageCall('guild.voice_left_batch', {
+			guild_id: guildId.toString(),
+			leaves: leaves.map((leave) => ({
+				user_id: leave.userId.toString(),
+				connection_id: leave.connectionId,
+				room: leave.room,
+			})),
+		});
+	}
+
 	async hasActivePresence(userId: UserID): Promise<boolean> {
 		const result = await this.call<{
 			has_active: boolean;
@@ -1499,6 +1221,29 @@ export class GatewayService {
 			user_id: userId.toString(),
 			guild_id: guildId.toString(),
 		});
+	}
+
+	async startVisit({userId, guildId, operator}: {userId: UserID; guildId: GuildID; operator?: boolean}): Promise<void> {
+		await this.call('presence.start_visit', {
+			user_id: userId.toString(),
+			guild_id: guildId.toString(),
+			...(operator ? {operator: true} : {}),
+		});
+	}
+
+	async endVisit({userId, guildId}: {userId: UserID; guildId: GuildID}): Promise<void> {
+		await this.call('presence.end_visit', {
+			user_id: userId.toString(),
+			guild_id: guildId.toString(),
+		});
+	}
+
+	async evictVisitors({guildId, ipKeys}: {guildId: GuildID; ipKeys: Array<string>}): Promise<Array<UserID>> {
+		const result = await this.call<{user_ids: Array<string>}>('guild.evict_visitors', {
+			guild_id: guildId.toString(),
+			ip_keys: ipKeys,
+		});
+		return result.user_ids.map((userId) => createUserID(BigInt(userId)));
 	}
 
 	async removeTemporaryGuild({userId, guildId}: {userId: UserID; guildId: GuildID}): Promise<void> {
@@ -1543,23 +1288,6 @@ export class GatewayService {
 		});
 	}
 
-	async disconnectAllVoiceUsersInChannel({guildId, channelId}: {guildId: GuildID; channelId: ChannelID}): Promise<{
-		success: boolean;
-		disconnectedCount: number;
-	}> {
-		const result = await this.call<{
-			success: boolean;
-			disconnected_count: number;
-		}>('guild.disconnect_all_voice_users_in_channel', {
-			guild_id: guildId.toString(),
-			channel_id: channelId.toString(),
-		});
-		return {
-			success: result.success,
-			disconnectedCount: result.disconnected_count,
-		};
-	}
-
 	async confirmVoiceConnection({
 		guildId,
 		channelId,
@@ -1594,12 +1322,21 @@ export class GatewayService {
 		};
 	}
 
-	async getVoiceStatesForChannel({guildId, channelId}: {guildId?: GuildID; channelId: ChannelID}): Promise<{
+	async getVoiceStatesForChannel({
+		guildId,
+		channelId,
+		speakersOnly,
+	}: {
+		guildId?: GuildID;
+		channelId: ChannelID;
+		speakersOnly?: boolean;
+	}): Promise<{
 		voiceStates: Array<GatewayVoiceStateEntry>;
 	}> {
 		const params: Record<string, string> = {channel_id: channelId.toString()};
 		if (guildId !== undefined) {
 			params['guild_id'] = guildId.toString();
+			if (speakersOnly) params['speakers_only'] = 'true';
 		}
 		const result = await this.call<{
 			voice_states: Array<{
@@ -1608,6 +1345,7 @@ export class GatewayService {
 				channel_id: string;
 				region_id?: string;
 				server_id?: string;
+				stage_role?: 'speaker' | 'audience';
 			}>;
 		}>('voice.get_voice_states_for_channel', params);
 		return {
@@ -1617,36 +1355,7 @@ export class GatewayService {
 				channelId: vs.channel_id,
 				regionId: vs.region_id,
 				serverId: vs.server_id,
-			})),
-		};
-	}
-
-	async getPendingJoinsForChannel({guildId, channelId}: {guildId?: GuildID; channelId: ChannelID}): Promise<{
-		pendingJoins: Array<{
-			connectionId: string;
-			userId: string;
-			tokenNonce: string;
-			expiresAt: number;
-		}>;
-	}> {
-		const params: Record<string, string> = {channel_id: channelId.toString()};
-		if (guildId !== undefined) {
-			params['guild_id'] = guildId.toString();
-		}
-		const result = await this.call<{
-			pending_joins: Array<{
-				connection_id: string;
-				user_id: string;
-				token_nonce: string;
-				expires_at: number;
-			}>;
-		}>('voice.get_pending_joins_for_channel', params);
-		return {
-			pendingJoins: (result.pending_joins ?? []).map((pj) => ({
-				connectionId: pj.connection_id,
-				userId: pj.user_id,
-				tokenNonce: pj.token_nonce,
-				expiresAt: pj.expires_at,
+				stageRole: vs.stage_role,
 			})),
 		};
 	}
@@ -1689,26 +1398,6 @@ export class GatewayService {
 		return this.call<boolean>('call.stop_ringing', {channel_id: channelId.toString(), recipients});
 	}
 
-	async deleteCall(channelId: ChannelID): Promise<boolean> {
-		return this.call<boolean>('call.delete', {channel_id: channelId.toString()});
-	}
-
-	async getDiscoveryOnlineCounts(guildIds: Array<GuildID>): Promise<Map<GuildID, number>> {
-		const result = await this.call<{
-			online_counts: Array<{
-				guild_id: string;
-				online_count: number;
-			}>;
-		}>('guild.get_online_counts_batch', {
-			guild_ids: guildIds.map(String),
-		});
-		const counts = new Map<GuildID, number>();
-		for (const entry of result.online_counts) {
-			counts.set(BigInt(entry.guild_id) as GuildID, entry.online_count);
-		}
-		return counts;
-	}
-
 	async getDiscoveryGuildCounts(guildIds: Array<GuildID>): Promise<
 		Map<
 			GuildID,
@@ -1748,21 +1437,11 @@ export class GatewayService {
 	}
 
 	destroy(): void {
-		if (this.guildDataBatchTimeout) {
-			clearTimeout(this.guildDataBatchTimeout);
-			this.guildDataBatchTimeout = null;
-		}
-		if (this.guildMemberBatchTimeout) {
-			clearTimeout(this.guildMemberBatchTimeout);
-			this.guildMemberBatchTimeout = null;
-		}
-		if (this.permissionBatchTimeout) {
-			clearTimeout(this.permissionBatchTimeout);
-			this.permissionBatchTimeout = null;
-		}
-		if (this.authContextBatchTimeout) {
-			clearTimeout(this.authContextBatchTimeout);
-			this.authContextBatchTimeout = null;
+		for (const lane of this.lanes) {
+			if (lane.timeout) {
+				clearTimeout(lane.timeout);
+				lane.timeout = null;
+			}
 		}
 		this.rejectAllPendingBatchRequests(new ServiceUnavailableError());
 	}

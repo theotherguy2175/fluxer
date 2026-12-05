@@ -12,10 +12,10 @@ import AppStorage from '@app/features/platform/state/PersistentStorage';
 import {MESSAGE_LAYOUT_SPEC} from '@app/features/theme/layout/MessageLayoutSpec';
 import {getRemScaleForDocument, REM_BASE_PX} from '@app/features/theme/layout/RemFromPx';
 import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
+import {isRecord} from '@fluxer/record_utils/src/RecordGuards';
 
 const STORAGE_KEY = 'SkeletonLayoutMemory';
 const STORAGE_VERSION = 9;
-const MIN_READABLE_STORAGE_VERSION = 4;
 const SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
 const FUTURE_TIMESTAMP_TOLERANCE_MS = 5 * 60 * 1000;
 const WRITE_COALESCE_MS = 1000;
@@ -64,16 +64,16 @@ function pxFromSpecRem(value: `${number}rem`): number {
 
 export const SKELETON_UNMEASURED_WIDTH_PX = 0;
 export const SKELETON_NO_SELECTED_RAIL_ITEM_INDEX = -1;
-export const SKELETON_DEFAULT_MESSAGE_GUTTER_PX = DEFAULT_MESSAGE_GUTTER_PX;
-export const SKELETON_DEFAULT_MESSAGE_FONT_SIZE_PX = REM_BASE_PX;
-export const SKELETON_DEFAULT_COMPACT_TIMESTAMP_WIDTH_PX = pxFromSpecRem(MESSAGE_LAYOUT_SPEC.dense.timestampWidth);
-export const SKELETON_DEFAULT_MESSAGE_DISPLAY_COMPACT = false;
-export const SKELETON_DEFAULT_COMPACT_AVATARS_VISIBLE = false;
-export const SKELETON_DEFAULT_SEND_DIVIDER_VISIBLE = false;
-export const SKELETON_COMPOSER_EXPRESSION_ACTION_COUNT_WITHOUT_GIF = 3;
-export const SKELETON_COMPOSER_DEFAULT_MOBILE_ACTION_COUNT = 2;
-export const SKELETON_DEFAULT_FAVORITES_VISIBLE = true;
-export const SKELETON_DEFAULT_GUILD_BANNER_ASPECT_RATIO = 16 / 9;
+const SKELETON_DEFAULT_MESSAGE_GUTTER_PX = DEFAULT_MESSAGE_GUTTER_PX;
+const SKELETON_DEFAULT_MESSAGE_FONT_SIZE_PX = REM_BASE_PX;
+const SKELETON_DEFAULT_COMPACT_TIMESTAMP_WIDTH_PX = pxFromSpecRem(MESSAGE_LAYOUT_SPEC.dense.timestampWidth);
+const SKELETON_DEFAULT_MESSAGE_DISPLAY_COMPACT = false;
+const SKELETON_DEFAULT_COMPACT_AVATARS_VISIBLE = false;
+const SKELETON_DEFAULT_SEND_DIVIDER_VISIBLE = false;
+const SKELETON_COMPOSER_EXPRESSION_ACTION_COUNT_WITHOUT_GIF = 3;
+const SKELETON_COMPOSER_DEFAULT_MOBILE_ACTION_COUNT = 2;
+const SKELETON_DEFAULT_FAVORITES_VISIBLE = true;
+const SKELETON_DEFAULT_GUILD_BANNER_ASPECT_RATIO = 16 / 9;
 export const SKELETON_DISCOVERY_MAX_COLUMNS = MAX_DISCOVERY_COLUMNS;
 export const SKELETON_DISCOVERY_MIN_CARD_WIDTH_PX = 320;
 export const SKELETON_DISCOVERY_MAX_CARD_WIDTH_PX = 400;
@@ -110,6 +110,7 @@ export function resolveSkeletonChannelProjectionKind(channelType: number): Skele
 		case ChannelTypes.DM_PERSONAL_NOTES:
 			return SkeletonChannelProjectionKind.PERSONAL_NOTES;
 		case ChannelTypes.GUILD_VOICE:
+		case ChannelTypes.GUILD_STAGE_VOICE:
 			return SkeletonChannelProjectionKind.GUILD_VOICE;
 		default:
 			return SkeletonChannelProjectionKind.GUILD;
@@ -188,7 +189,7 @@ export const SkeletonSimplePageBody = Object.freeze({
 
 export type SkeletonSimplePageBody = (typeof SkeletonSimplePageBody)[keyof typeof SkeletonSimplePageBody];
 
-export const SKELETON_DEFAULT_SIMPLE_PAGE_BODY: Readonly<Record<SkeletonSimplePageRoute, SkeletonSimplePageBody>> =
+const SKELETON_DEFAULT_SIMPLE_PAGE_BODY: Readonly<Record<SkeletonSimplePageRoute, SkeletonSimplePageBody>> =
 	Object.freeze({
 		[SkeletonSimplePageRoute.GUILD_MEMBERS]: SkeletonSimplePageBody.MEMBER_TABLE,
 		[SkeletonSimplePageRoute.BOOKMARKS]: SkeletonSimplePageBody.MESSAGE_LIST,
@@ -211,6 +212,14 @@ export type RememberedSkeletonGuildRailItem =
 			readonly childIndicators: ReadonlyArray<SkeletonGuildRailItemIndicator>;
 			readonly selectedChildIndex: number;
 	  };
+
+const SKELETON_GUILD_RAIL_FALLBACK_GUILD_COUNT = 6;
+
+export const SKELETON_GUILD_RAIL_FALLBACK_ITEMS: ReadonlyArray<RememberedSkeletonGuildRailItem> = Object.freeze(
+	Array.from({length: SKELETON_GUILD_RAIL_FALLBACK_GUILD_COUNT}, () =>
+		Object.freeze({kind: SkeletonGuildRailItemKind.GUILD, indicator: SkeletonGuildRailItemIndicator.NONE} as const),
+	),
+);
 
 export interface RememberedSkeletonGuildRailLayout {
 	readonly inlineDmRowCount: number;
@@ -703,10 +712,6 @@ const SIMPLE_PAGE_BODIES = new Set<string>(Object.values(SkeletonSimplePageBody)
 const SKELETON_FRIENDS_TAB_COUNT = FRIENDS_TABS.size;
 const MAX_SIMPLE_PAGE_LAYOUTS = SIMPLE_PAGE_ROUTES.size;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value != null && !Array.isArray(value);
-}
-
 function hasOnlyKeys(record: Record<string, unknown>, allowedKeys: ReadonlySet<string>): boolean {
 	return Object.keys(record).every((key) => allowedKeys.has(key));
 }
@@ -987,7 +992,6 @@ function parseGuildRailLayout(value: unknown, now: number): OptionalParseResult<
 		typeof value.addGuildVisible !== 'boolean' ||
 		typeof value.downloadVisible !== 'boolean' ||
 		typeof value.helpVisible !== 'boolean' ||
-		value.discoveryVisible !== value.addGuildVisible ||
 		(!value.fluxerVisible && inlineDmRowCount > 0) ||
 		!Array.isArray(value.organizedItems) ||
 		value.organizedItems.length > SKELETON_GUILD_RAIL_ORGANIZED_VISUAL_ROW_LIMIT
@@ -1752,203 +1756,6 @@ function removeStoredRecord(): void {
 	} catch {}
 }
 
-function upgradeLegacyGuildRailItems(items: unknown): unknown {
-	if (!Array.isArray(items)) {
-		return items;
-	}
-	return items.map((item) => {
-		if (!isRecord(item) || item.indicator !== undefined) {
-			return item;
-		}
-		return {...item, indicator: SkeletonGuildRailItemIndicator.NONE};
-	});
-}
-
-function upgradeLegacyGuildRailUnreadFlags(guildRail: Record<string, unknown>): unknown {
-	if (guildRail.inlineDmUnreadFlags !== undefined) {
-		return guildRail.inlineDmUnreadFlags;
-	}
-	let rowCount = 0;
-	if (typeof guildRail.inlineDmRowCount === 'number') {
-		rowCount = guildRail.inlineDmRowCount;
-	}
-	const flagCount = Math.min(MAX_GUILD_RAIL_INLINE_DM_ROWS, Math.max(0, rowCount));
-	return Array.from({length: flagCount}, () => false);
-}
-
-function upgradeLegacyGuildRail(guildRail: Record<string, unknown>): Record<string, unknown> {
-	return {
-		capturedAt: guildRail.capturedAt,
-		inlineDmRowCount: guildRail.inlineDmRowCount,
-		inlineDmUnreadFlags: upgradeLegacyGuildRailUnreadFlags(guildRail),
-		selectedInlineDmRowIndex: guildRail.selectedInlineDmRowIndex ?? SKELETON_NO_SELECTED_RAIL_ITEM_INDEX,
-		outageVisible: guildRail.outageVisible,
-		fluxerVisible: guildRail.fluxerVisible,
-		favoritesVisible: guildRail.favoritesVisible,
-		discoveryVisible: guildRail.discoveryVisible,
-		addGuildVisible: guildRail.addGuildVisible,
-		downloadVisible: guildRail.downloadVisible,
-		helpVisible: guildRail.helpVisible,
-		selectedItemIndex: guildRail.selectedItemIndex ?? SKELETON_NO_SELECTED_RAIL_ITEM_INDEX,
-		organizedItems: upgradeLegacyGuildRailItems(guildRail.organizedItems),
-		scrollTopPx: guildRail.scrollTopPx ?? 0,
-	};
-}
-
-function upgradeLegacyDMSidebar(dmSidebar: Record<string, unknown>): Record<string, unknown> {
-	let channelSubtextFlags = dmSidebar.channelSubtextFlags;
-	if (channelSubtextFlags === undefined) {
-		const rowCount = typeof dmSidebar.channelRowCount === 'number' ? dmSidebar.channelRowCount : 0;
-		const flagCount = Math.min(MAX_DM_SIDEBAR_ROWS, Math.max(0, rowCount));
-		channelSubtextFlags = Array.from({length: flagCount}, () => false);
-	}
-	return {
-		capturedAt: dmSidebar.capturedAt,
-		isMobile: dmSidebar.isMobile,
-		friendsVisible: dmSidebar.friendsVisible,
-		personalNotesVisible: dmSidebar.personalNotesVisible,
-		premiumVisible: dmSidebar.premiumVisible,
-		sectionVisible: dmSidebar.sectionVisible,
-		channelRowCount: dmSidebar.channelRowCount,
-		channelSubtextFlags,
-	};
-}
-
-function upgradeLegacyChrome(chrome: unknown): unknown {
-	if (!isRecord(chrome)) {
-		return chrome;
-	}
-	const upgraded: Record<string, unknown> = {};
-	if (isRecord(chrome.guildRail)) {
-		upgraded.guildRail = upgradeLegacyGuildRail(chrome.guildRail);
-	}
-	if (isRecord(chrome.dmSidebar)) {
-		upgraded.dmSidebar = upgradeLegacyDMSidebar(chrome.dmSidebar);
-	}
-	return upgraded;
-}
-
-function upgradeLegacyFriends(friends: unknown): unknown {
-	if (!isRecord(friends) || friends.rowCount === undefined) {
-		return friends;
-	}
-	const rowCount = typeof friends.rowCount === 'number' ? friends.rowCount : 0;
-	const reportedCardCount = typeof friends.activeNowCardCount === 'number' ? friends.activeNowCardCount : 0;
-	const activeNowCardCount = Math.min(MAX_ACTIVE_NOW_CARDS, Math.max(0, reportedCardCount));
-	const activeNowVisible = friends.activeNowVisible === true;
-	return {
-		capturedAt: friends.capturedAt,
-		activeTab: SkeletonFriendsTab.ONLINE,
-		onlineRowCount: rowCount,
-		allRowCount: rowCount,
-		pendingRowCount: 0,
-		pendingIncomingRowCount: 0,
-		tabWidthsPx: Array.from({length: SKELETON_FRIENDS_TAB_COUNT}, () => SKELETON_UNMEASURED_WIDTH_PX),
-		pendingBadgeVisible: false,
-		activeNowVisible,
-		activeNowCards: activeNowVisible
-			? Array.from({length: activeNowCardCount}, () => ({participantCount: 0, streaming: false}))
-			: [],
-	};
-}
-
-function upgradeLegacyChannelHeader(channelHeader: Record<string, unknown>): Record<string, unknown> {
-	return {
-		capturedAt: channelHeader.capturedAt,
-		staffToolsVisible: channelHeader.staffToolsVisible,
-		updaterVisible: channelHeader.updaterVisible,
-		favoritesVisible: channelHeader.favoritesVisible ?? SKELETON_DEFAULT_FAVORITES_VISIBLE,
-	};
-}
-
-function upgradeLegacyNagbar(nagbar: unknown): unknown {
-	if (!isRecord(nagbar) || Array.isArray(nagbar.rows)) {
-		return nagbar;
-	}
-	const storedRowCount = nagbar.visibleRowCount ?? nagbar.rowCount;
-	const reportedRowCount = typeof storedRowCount === 'number' ? storedRowCount : 0;
-	const rowCount = Math.min(MAX_NAGBAR_ROWS, Math.max(0, reportedRowCount));
-	return {
-		capturedAt: nagbar.capturedAt,
-		rows: Array.from({length: rowCount}, () => ({
-			tone: SkeletonNagbarTone.NEUTRAL,
-			hasActions: false,
-			dismissible: false,
-		})),
-	};
-}
-
-function upgradeLegacyChannelMemberLayouts(layouts: unknown): unknown {
-	if (!Array.isArray(layouts)) {
-		return layouts;
-	}
-	return layouts.map((layout) => {
-		if (!isRecord(layout)) {
-			return layout;
-		}
-		let memberGroups = layout.memberGroups;
-		if (Array.isArray(layout.memberGroupCounts)) {
-			memberGroups = layout.memberGroupCounts.map((rowCount) => ({
-				rowCount,
-				headingWidthPx: SKELETON_UNMEASURED_WIDTH_PX,
-			}));
-		}
-		return {
-			capturedAt: layout.capturedAt,
-			fingerprint: layout.fingerprint,
-			kind: layout.kind,
-			memberGroups,
-		};
-	});
-}
-
-function upgradeLegacyChannelProjectionMemberListVisible(projection: Record<string, unknown>): boolean {
-	if (projection.memberListVisible !== undefined) {
-		return projection.memberListVisible === true;
-	}
-	return isChannelProjectionKind(projection.channelKind) && canChannelProjectionShowMemberList(projection.channelKind);
-}
-
-function upgradeLegacyChannelProjections(projections: unknown): unknown {
-	if (!Array.isArray(projections)) {
-		return projections;
-	}
-	return projections.map((projection) => {
-		if (!isRecord(projection)) {
-			return projection;
-		}
-		return {
-			capturedAt: projection.capturedAt,
-			fingerprint: projection.fingerprint,
-			channelKind: projection.channelKind,
-			showTopic: projection.showTopic,
-			nameWidthPx: projection.nameWidthPx ?? SKELETON_UNMEASURED_WIDTH_PX,
-			topicWidthPx: projection.topicWidthPx ?? SKELETON_UNMEASURED_WIDTH_PX,
-			desktopLeadingActionCount: projection.desktopLeadingActionCount ?? 0,
-			mobileActionCount: projection.mobileActionCount ?? 0,
-			memberListVisible: upgradeLegacyChannelProjectionMemberListVisible(projection),
-			searchPanelOpen: projection.searchPanelOpen === true,
-		};
-	});
-}
-
-function upgradeStoredRecord(raw: Record<string, unknown>, storedVersion: number): Record<string, unknown> {
-	if (storedVersion === STORAGE_VERSION) {
-		return raw;
-	}
-	const upgraded: Record<string, unknown> = {...raw};
-	upgraded.chrome = upgradeLegacyChrome(raw.chrome);
-	upgraded.friends = upgradeLegacyFriends(raw.friends);
-	if (isRecord(raw.channelHeader)) {
-		upgraded.channelHeader = upgradeLegacyChannelHeader(raw.channelHeader);
-	}
-	upgraded.nagbar = upgradeLegacyNagbar(raw.nagbar);
-	upgraded.channelMemberLayouts = upgradeLegacyChannelMemberLayouts(raw.channelMemberLayouts);
-	upgraded.channelProjections = upgradeLegacyChannelProjections(raw.channelProjections);
-	upgraded.version = STORAGE_VERSION;
-	return upgraded;
-}
-
 function readInitialState(activeAccountFingerprint: string | null): SkeletonLayoutState {
 	if (activeAccountFingerprint == null) {
 		return EMPTY_STATE;
@@ -1962,9 +1769,8 @@ function readInitialState(activeAccountFingerprint: string | null): SkeletonLayo
 		return EMPTY_STATE;
 	}
 	const now = Date.now();
-	const storedVersion = parseBoundedInteger(raw.version, MIN_READABLE_STORAGE_VERSION, STORAGE_VERSION);
 	if (
-		storedVersion == null ||
+		raw.version !== STORAGE_VERSION ||
 		typeof raw.accountFingerprint !== 'string' ||
 		!FINGERPRINT_PATTERN.test(raw.accountFingerprint) ||
 		!isFreshTimestamp(raw.updatedAt, now)
@@ -1978,20 +1784,19 @@ function readInitialState(activeAccountFingerprint: string | null): SkeletonLayo
 	if (!hasOnlyKeys(raw, ROOT_KEYS)) {
 		staleRecordNeedsRewrite = true;
 	}
-	const record = upgradeStoredRecord(raw, storedVersion);
-	const chrome = parseChromeLayout(record.chrome, now);
-	const friends = parseFriendsLayout(record.friends, now);
-	const channelHeader = parseChannelHeaderLayout(record.channelHeader, now);
-	const nagbar = parseNagbarLayout(record.nagbar, now);
-	const composer = parseComposerLayout(record.composer, now);
-	const messagePresentation = parseMessagePresentation(record.messagePresentation, now);
-	const voice = parseVoicePresence(record.voice, now);
-	const discovery = parseDiscoveryLayout(record.discovery, now);
-	const simplePages = parseSimplePageLayouts(record.simplePages, now);
-	const channelMemberLayouts = parseChannelMemberLayouts(record.channelMemberLayouts, now);
-	const channelProjections = parseChannelProjections(record.channelProjections, now);
-	const guildPresentations = parseGuildPresentations(record.guildPresentations, now);
-	const guildChannelLists = parseGuildChannelLists(record.guildChannelLists, now);
+	const chrome = parseChromeLayout(raw.chrome, now);
+	const friends = parseFriendsLayout(raw.friends, now);
+	const channelHeader = parseChannelHeaderLayout(raw.channelHeader, now);
+	const nagbar = parseNagbarLayout(raw.nagbar, now);
+	const composer = parseComposerLayout(raw.composer, now);
+	const messagePresentation = parseMessagePresentation(raw.messagePresentation, now);
+	const voice = parseVoicePresence(raw.voice, now);
+	const discovery = parseDiscoveryLayout(raw.discovery, now);
+	const simplePages = parseSimplePageLayouts(raw.simplePages, now);
+	const channelMemberLayouts = parseChannelMemberLayouts(raw.channelMemberLayouts, now);
+	const channelProjections = parseChannelProjections(raw.channelProjections, now);
+	const guildPresentations = parseGuildPresentations(raw.guildPresentations, now);
+	const guildChannelLists = parseGuildChannelLists(raw.guildChannelLists, now);
 	const results = [
 		chrome,
 		friends,
@@ -2011,7 +1816,7 @@ function readInitialState(activeAccountFingerprint: string | null): SkeletonLayo
 		removeStoredRecord();
 		return EMPTY_STATE;
 	}
-	if (storedVersion !== STORAGE_VERSION || results.some((result) => result.status === 'invalid')) {
+	if (results.some((result) => result.status === 'invalid')) {
 		staleRecordNeedsRewrite = true;
 	}
 	return Object.freeze({
@@ -2837,7 +2642,6 @@ export function reportSkeletonGuildRailLayout(layout: Omit<RememberedSkeletonGui
 		typeof layout.addGuildVisible !== 'boolean' ||
 		typeof layout.downloadVisible !== 'boolean' ||
 		typeof layout.helpVisible !== 'boolean' ||
-		layout.discoveryVisible !== layout.addGuildVisible ||
 		(!layout.fluxerVisible && inlineDmRowCount > 0) ||
 		!Array.isArray(layout.organizedItems) ||
 		!Array.isArray(layout.inlineDmUnreadFlags)

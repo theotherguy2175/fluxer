@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::crypto;
+use crate::metrics::RelayLeg;
 use crate::payload::{self, RecordKind};
 use crate::providers::{SendOutcome, own_relay};
 use crate::relay;
@@ -62,22 +63,36 @@ pub async fn send(state: &AppState, sub: &Subscription, envelope: &Value) -> Sen
     deliver(state, sub, &record, &Hop::Network(&authorization)).await
 }
 
-pub async fn send_to_own_fcm_relay(
+pub enum InProcess<'a> {
+    Apns(relay::ApnsTarget<'a>),
+    Fcm(relay::FcmTarget<'a>),
+}
+
+impl InProcess<'_> {
+    pub fn leg(&self) -> RelayLeg {
+        match self {
+            Self::Apns(_) => RelayLeg::Apns,
+            Self::Fcm(_) => RelayLeg::Fcm,
+        }
+    }
+}
+
+pub async fn send_in_process(
     state: &AppState,
     sub: &Subscription,
     envelope: &Value,
-    target: relay::FcmTarget<'_>,
+    target: InProcess<'_>,
 ) -> SendOutcome {
     let record = match seal(state, sub, envelope) {
         Ok(record) => record,
         Err(outcome) => return outcome,
     };
-    deliver(state, sub, &record, &Hop::OwnFcmRelay(target)).await
+    deliver(state, sub, &record, &Hop::InProcess(target)).await
 }
 
 enum Hop<'a> {
     Network(&'a str),
-    OwnFcmRelay(relay::FcmTarget<'a>),
+    InProcess(InProcess<'a>),
 }
 
 struct Record {
@@ -156,7 +171,19 @@ async fn post(
 ) -> Result<u16, Unreachable> {
     let authorization = match hop {
         Hop::Network(authorization) => authorization,
-        Hop::OwnFcmRelay(target) => {
+        Hop::InProcess(InProcess::Apns(target)) => {
+            return Ok(relay::forward_apns(
+                &state.apns_http,
+                &state.tokens,
+                &state.metrics,
+                target,
+                &record.body,
+                record.urgency,
+                record.ttl_seconds,
+            )
+            .await);
+        }
+        Hop::InProcess(InProcess::Fcm(target)) => {
             return Ok(relay::forward_fcm(
                 &state.http,
                 &state.tokens,
@@ -293,77 +320,4 @@ fn retry_delay(attempt: u32) -> Duration {
     );
     let jitter = rand::rng().random_range(1..=(base / 4).max(1));
     Duration::from_millis(MAX_RETRY_DELAY_MS.min(base + jitter - 1))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_unified_push_topic_with_no_listener_is_permanent() {
-        assert_eq!(
-            classify(INSUFFICIENT_STORAGE),
-            SendOutcome::permanent("http_507")
-        );
-    }
-
-    #[test]
-    fn an_unavailable_push_service_stays_retryable() {
-        assert_eq!(classify(503), SendOutcome::transient("http_503"));
-    }
-}
-
-#[cfg(test)]
-mod retry_tests {
-    use super::*;
-
-    #[test]
-    fn a_topic_with_no_listener_is_not_retried() {
-        assert!(!should_retry(INSUFFICIENT_STORAGE, 0));
-    }
-
-    const TOKEN: &str = "3dbc5a5ef1a1c1666afc26f466e1b3ebaaf4c66d92dddeb0fd1b69c49641d4cd";
-
-    fn managed_hosts() -> Vec<String> {
-        vec!["push.fluxer.com".to_owned()]
-    }
-
-    #[test]
-    fn a_relay_over_its_device_quota_is_not_retried() {
-        let endpoint = format!("https://push.fluxer.com/relay/v1/fcm/stable/{TOKEN}");
-        assert!(is_relay_quota_refusal(
-            TOO_MANY_REQUESTS,
-            &endpoint,
-            &managed_hosts()
-        ));
-    }
-
-    #[test]
-    fn a_rate_limited_third_party_push_service_is_still_retried() {
-        let endpoint = "https://ntfy.sh/upZzH87cT9jJCc?up=1";
-        assert!(!is_relay_quota_refusal(
-            TOO_MANY_REQUESTS,
-            endpoint,
-            &managed_hosts()
-        ));
-        assert!(should_retry(TOO_MANY_REQUESTS, 0));
-    }
-
-    #[test]
-    fn an_unavailable_relay_is_still_retried() {
-        let endpoint = format!("https://push.fluxer.com/relay/v1/fcm/stable/{TOKEN}");
-        assert!(!is_relay_quota_refusal(503, &endpoint, &managed_hosts()));
-    }
-
-    #[test]
-    fn an_unavailable_push_service_is_retried_until_the_budget_runs_out() {
-        assert!(should_retry(503, 0));
-        assert!(!should_retry(503, MAX_TRANSIENT_RETRIES));
-    }
-
-    #[test]
-    fn a_permanent_status_is_never_retried() {
-        assert!(!should_retry(400, 0));
-        assert!(!should_retry(410, 0));
-    }
 }

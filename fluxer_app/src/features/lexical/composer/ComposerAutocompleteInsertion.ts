@@ -3,7 +3,7 @@
 import type {Command} from '@app/features/devtools/hooks/useCommands';
 import {getCommandInsertionText} from '@app/features/messaging/utils/SlashCommandUtils';
 
-export type ComposerAutocompleteTriggerType =
+type ComposerAutocompleteTriggerType =
 	| 'mention'
 	| 'channel'
 	| 'emoji'
@@ -35,11 +35,11 @@ export function getComposerAutocompleteReplacementStart(
 	return Math.max(0, (match.index == null ? 0 : match.index) + (matchedPrefix == null ? 0 : matchedPrefix.length));
 }
 
-export function getComposerCommandInsertionText(command: Command): string {
+function getComposerCommandInsertionText(command: Command): string {
 	return command.type === 'simple' ? `${command.content} ` : getCommandInsertionText(command);
 }
 
-export interface ComposerCommandReplacement {
+interface ComposerCommandReplacement {
 	start: number;
 	end: number;
 	text: string;

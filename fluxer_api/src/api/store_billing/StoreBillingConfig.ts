@@ -2,9 +2,13 @@
 
 import type {UserID} from '@app/api/BrandedTypes';
 import {Config} from '@app/api/Config';
-import type {APIConfig, AppStoreAppConfig} from '@app/api/config/APIConfig';
+import type {AppStoreAppConfig} from '@app/api/config/APIConfig';
+import {hasText} from '@app/api/store_billing/StoreBillingCredentials';
 import type {StorePurchaseKind, StoreSlot} from '@app/api/store_billing/StoreBillingTypes';
 import type {RecurringBillingCycle} from '@app/api/stripe/ProductRegistry';
+import {ms} from 'itty-time';
+
+const SANDBOX_SUBSCRIPTION_WINDOW_MS = ms('7 days');
 
 interface StoreProductSlotShape {
 	kind: StorePurchaseKind;
@@ -16,6 +20,7 @@ export const STORE_PRODUCT_SLOTS: Record<StoreSlot, StoreProductSlotShape> = {
 	monthly: {kind: 'subscription', billingCycle: 'monthly', durationMonths: 1},
 	yearly: {kind: 'subscription', billingCycle: 'yearly', durationMonths: 12},
 	gift_1_month: {kind: 'gift', billingCycle: null, durationMonths: 1},
+	gift_6_month: {kind: 'gift', billingCycle: null, durationMonths: 6},
 	gift_1_year: {kind: 'gift', billingCycle: null, durationMonths: 12},
 };
 
@@ -23,18 +28,6 @@ export interface GooglePlayProductEntry {
 	productId: string;
 	basePlanId: string | null;
 	slot: StoreSlot;
-}
-
-export function getAppStoreConfig(): APIConfig['appStore'] {
-	return Config.appStore;
-}
-
-export function getGooglePlayConfig(): APIConfig['googlePlay'] {
-	return Config.googlePlay;
-}
-
-function hasText(value: string | undefined): boolean {
-	return value !== undefined && value.trim().length > 0;
 }
 
 export function isAppStoreConfigured(): boolean {
@@ -113,7 +106,20 @@ export function isGooglePlaySubscriptionProduct(productId: string): boolean {
 	);
 }
 
-export function isSandboxEntitlementAllowed(userId: UserID): boolean {
+export function isSandboxEntitlementAllowed(
+	userId: UserID,
+	kind: StorePurchaseKind,
+	purchasedAt: Date | null,
+	now: number = Date.now(),
+): boolean {
 	const cfg = Config.storeBilling;
-	return cfg.sandboxEntitlesAll || cfg.sandboxUserIds.includes(userId.toString());
+	if (cfg.sandboxEntitlesAll || cfg.sandboxUserIds.includes(userId.toString())) {
+		return true;
+	}
+	return (
+		kind === 'subscription' &&
+		cfg.sandboxSubscriptions &&
+		purchasedAt !== null &&
+		now - purchasedAt.getTime() <= SANDBOX_SUBSCRIPTION_WINDOW_MS
+	);
 }

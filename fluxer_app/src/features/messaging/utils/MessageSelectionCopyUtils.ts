@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {escapeRegex} from '@app/features/messaging/utils/RegexUtils';
+
 const RANGE_START_TO_START = 0;
 const RANGE_START_TO_END = 1;
 const RANGE_END_TO_END = 2;
@@ -7,6 +9,7 @@ const MESSAGE_ROW_SELECTOR = '[data-message-id][data-is-group-start]';
 const MESSAGE_SELECTION_ROOT_SELECTOR = '[data-message-selection-root="true"]';
 const COPY_HIDDEN_SELECTOR = '[data-message-copy-hidden="true"]';
 const COPY_TEXT_BLOCK_SELECTOR = '[data-message-copy-block="true"][data-message-copy-text]';
+const EMOJI_IMAGE_SELECTOR = 'img[data-message-emoji="true"]';
 
 interface MessageSelectionCopyOptions {
 	rootElement: HTMLElement;
@@ -293,7 +296,7 @@ function getCopyableRangeText(range: Range, metadata = getSelectedCopyMetadata(r
 	if (selectedCopyBlocks.length > 0 && !hasSelectedVisibleTextOutsideElements(range, selectedCopyBlocks)) {
 		return selectedCopyBlocks.map(getCopyBlockText).filter(Boolean).join('\n\n');
 	}
-	let text = range.toString();
+	let text = getRangeText(range);
 	for (const element of hiddenElements) {
 		text = removeHiddenCopyText(text, getSelectedTextForNode(range, element));
 	}
@@ -301,6 +304,14 @@ function getCopyableRangeText(range: Range, metadata = getSelectedCopyMetadata(r
 		text = replaceSelectedCopyText(text, getSelectedTextForNode(range, element), getCopyBlockText(element));
 	}
 	return text;
+}
+
+function getRangeText(range: Range): string {
+	const fragment = range.cloneContents();
+	for (const emoji of fragment.querySelectorAll<HTMLImageElement>(EMOJI_IMAGE_SELECTOR)) {
+		emoji.replaceWith(emoji.alt);
+	}
+	return fragment.textContent ?? '';
 }
 
 function removeHiddenCopyText(text: string, hiddenText: string): string {
@@ -430,7 +441,7 @@ function isNodeEntirelySelected(range: Range, node: Node): boolean {
 
 function getSelectedTextForNode(range: Range, node: Node): string {
 	const intersectionRange = getIntersectionRange(range, node);
-	return intersectionRange?.toString() ?? '';
+	return intersectionRange ? getRangeText(intersectionRange) : '';
 }
 
 function getIntersectionRange(range: Range, node: Node): Range | null {
@@ -634,7 +645,9 @@ function getTextContentWithoutAriaHidden(element: HTMLElement): string {
 		if (childElement.getAttribute('aria-hidden') === 'true') {
 			continue;
 		}
-		text += getTextContentWithoutAriaHidden(childElement);
+		text += childElement.matches(EMOJI_IMAGE_SELECTOR)
+			? (childElement as HTMLImageElement).alt
+			: getTextContentWithoutAriaHidden(childElement);
 	}
 	return text;
 }
@@ -685,8 +698,8 @@ function removeHeaderPrefix(rowText: string, headerInfo: HeaderInfo): string {
 function removeInlineStyleHeaderPrefix(rowText: string, headerInfo: HeaderInfo): string {
 	const normalisedRowText = normaliseLineEndings(rowText);
 	const username = collapseWhitespace(headerInfo.username);
-	const timestampAlternatives = createTimestampAlternatives(headerInfo.timestamp).map(escapeRegExp).join('|');
-	const escapedUsername = escapeRegExp(username);
+	const timestampAlternatives = createTimestampAlternatives(headerInfo.timestamp).map(escapeRegex).join('|');
+	const escapedUsername = escapeRegex(username);
 	const headerPrefixPattern = new RegExp(
 		`^\\s*(?:${timestampAlternatives})\\s*(?:\\n\\s*)*[^\\n]*?${escapedUsername}\\s*(?::\\s*)?`,
 		'u',
@@ -727,8 +740,8 @@ function lineContainsTimestamp(line: string, timestamp: string): boolean {
 }
 
 function createHeaderPrefixPattern(username: string, timestamp: string): RegExp {
-	const escapedUsername = escapeRegExp(username);
-	const escapedTimestamp = escapeRegExp(timestamp);
+	const escapedUsername = escapeRegex(username);
+	const escapedTimestamp = escapeRegex(timestamp);
 	return new RegExp(`^\\s*${escapedUsername}[^\\n]*?(?:\\n\\s*)?(?:[-—]\\s*)*${escapedTimestamp}\\s*`, 'u');
 }
 
@@ -737,7 +750,7 @@ function removeInlineHeaderPrefix(line: string, username: string, timestamp: str
 }
 
 function removeTimestampLinePrefix(line: string, timestamp: string): string {
-	const escapedTimestamp = escapeRegExp(timestamp);
+	const escapedTimestamp = escapeRegex(timestamp);
 	const timestampPrefixPattern = new RegExp(`^\\s*(?:[-—]\\s*)*${escapedTimestamp}\\s*`, 'u');
 	return line.replace(timestampPrefixPattern, '');
 }
@@ -748,10 +761,6 @@ function stripLeadingHeaderSeparator(value: string): string {
 
 function stripLeadingInlineHeaderSeparator(value: string): string {
 	return value.replace(/^\s*(?::\s*)+/u, '');
-}
-
-function escapeRegExp(value: string): string {
-	return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
 function collapseWhitespace(value: string): string {

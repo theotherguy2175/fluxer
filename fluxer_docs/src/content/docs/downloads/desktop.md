@@ -1,49 +1,65 @@
 ---
 # SPDX-License-Identifier: AGPL-3.0-or-later
 title: Desktop builds
-description: Paths for desktop installers, checksums and the update feeds each platform reads.
+description: Download paths for Fluxer desktop builds, their SHA-256 checksums and the files the app checks for updates.
 ---
 
-Every desktop path below is served from `https://pkgs.fluxer.com` and is built from four coordinates.
+The Fluxer desktop builds, their checksums and the files the app checks for updates are public, and you can download all of them without an account.
 
-| Coordinate | Values |
+## Paths
+
+Builds are on `https://pkgs.fluxer.com`. Each path is made of these parts.
+
+| Part | Values |
 | --- | --- |
-| `channel` | `stable`, `canary` |
-| `platform` | `darwin`, `linux`, `win32` |
-| `arch` | `x64`, `arm64` |
-| `format` | `dmg`, `zip`, `setup`, `portable`, `appimage`, `deb`, `rpm`, `tar_gz` |
+| Channel | `stable` or `canary` |
+| Platform | A path value from the table below |
+| Architecture | `x64` or `arm64` |
+| Format | For a file, a format from the table below |
 
-A format is only published for the platform it belongs to. `dmg` and `zip` are macOS, `setup` and `portable` are Windows, and the other four are Linux.
+| Platform | Path value | Formats |
+| --- | --- | --- |
+| macOS | `darwin` | `dmg`, `zip` |
+| Windows | `win32` | `setup`, `portable` |
+| Linux | `linux` | `appimage`, `deb`, `rpm`, `tar_gz` |
 
-## Release metadata
+## Latest version
 
 ```
 GET /desktop/{channel}/{platform}/{arch}/latest
 ```
 
-`latest` returns a JSON document naming the current version, its publication date, and a per-format URL and SHA256.
+Returns JSON with these fields:
 
-## Artifacts
+- `version` is the current version.
+- `pub_date` is when it was published.
+- `files` gives each format's download `url` and `sha256` checksum.
+
+## Downloads
 
 ```
 GET /desktop/{channel}/{platform}/{arch}/{version}/{format}
 GET /desktop/{channel}/{platform}/{arch}/{version}/{format}.sha256
-```
-
-`version` is either a published version or the literal `latest`, which resolves to the current one. The `.sha256` sibling holds the checksum for the artifact beside it.
-
-Linux AppImage builds also publish a zsync control file, so `AppImageUpdate`, `AppImageLauncher` and Gear Lever can fetch only the blocks that changed:
-
-```
 GET /desktop/{channel}/linux/{arch}/{version}/appimage.zsync
 ```
 
-## Update feeds
+`version` is a release version such as `2026.904.135113`, or `latest` for the newest one. Add `.sha256` to a download path to get the file's SHA-256 checksum.
 
-Each platform's updater reads the feed its own framework expects, beside the artifacts:
+This path downloads the latest Windows installer.
 
-| Platform | Feed |
+```
+https://pkgs.fluxer.com/desktop/stable/win32/x64/latest/setup
+```
+
+AppImage builds also have an `appimage.zsync` file, which AppImage update tools use to download only the blocks that changed.
+
+## Update files
+
+To find updates, the macOS and Windows desktop apps check these files in `/desktop/{channel}/{platform}/{arch}/`.
+
+| Platform | Files |
 | --- | --- |
 | macOS | `RELEASES.json`, `releases.json` |
 | Windows | `RELEASES`, `releases.win.json`, `assets.win.json` |
-| All | `manifest.json`, `version.json`, `latest.json` |
+
+On Linux, the AppImage updates itself from `latest` when it's in a folder you can write to. Packages update through the [Linux repositories](/downloads/linux-repositories/), and the tar.gz doesn't update itself.

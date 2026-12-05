@@ -12,7 +12,7 @@ import {
 } from '@app/features/messaging/utils/ReactionShorthandUtils';
 import {type MentionSegment, TextareaSegmentManager} from '@app/features/messaging/utils/TextareaSegmentManager';
 
-export interface ComposerReplacementPlan {
+interface ComposerReplacementPlan {
 	start: number;
 	end: number;
 	payload: ComposerInsertPayload;
@@ -23,12 +23,12 @@ export interface ComposerReplacementPlan {
 	selectionAfter: number;
 }
 
-export interface ComposerReplacementLimit {
+interface ComposerReplacementLimit {
 	maxWireLength?: number;
 	onExceedMaxLength?: () => void;
 }
 
-export interface ComposerEmojiInsertOptions extends ComposerReplacementLimit {
+interface ComposerEmojiInsertOptions extends ComposerReplacementLimit {
 	reactionShorthand?: boolean;
 }
 
@@ -70,7 +70,7 @@ function getPayloadSegment(payload: ComposerInsertPayload): ComposerPayloadSegme
 	}
 }
 
-export function createComposerReplacementPlan(
+function createComposerReplacementPlan(
 	display: string,
 	segments: ReadonlyArray<MentionSegment>,
 	selection: ComposerSelectionRange | null,

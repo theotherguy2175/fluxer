@@ -3,7 +3,7 @@
 import type {Channel} from '@app/features/channel/models/Channel';
 import Users from '@app/features/user/state/Users';
 import * as VoiceCallLayoutCommands from '@app/features/voice/commands/VoiceCallLayoutCommands';
-import {parseStreamKey} from '@app/features/voice/components/StreamKeys';
+import {getStreamKey, parseStreamKey} from '@app/features/voice/components/StreamKeys';
 import {usePinnedTrackRef} from '@app/features/voice/components/usePinnedTrackRef';
 import {
 	dedupeScreenShareTracks,
@@ -34,6 +34,7 @@ import CallMediaPrefs from '@app/features/voice/state/CallMediaPrefs';
 import LocalVoiceState from '@app/features/voice/state/LocalVoiceState';
 import VoiceCallLayout from '@app/features/voice/state/VoiceCallLayout';
 import VoiceSettings from '@app/features/voice/state/VoiceSettings';
+import {isStageSpeakerState} from '@app/features/voice/utils/StageUtils';
 import {
 	buildVoiceParticipantIdentity,
 	parseVoiceParticipantIdentity,
@@ -221,8 +222,18 @@ export function useVoiceCallTracksAndLayout({channel, expandedUserIds}: UseVoice
 	const liveKitTrackRefs = useOptionalLiveKitVoiceCallTrackRefs(VOICE_CALL_TRACK_SOURCES, {onlySubscribed: false});
 	const connectionVoiceStates = MediaEngine.connectionVoiceStates;
 	const participantSnapshots = MediaEngine.participants;
-	const tracks = liveKitTrackRefs.tracks;
-	const participants = liveKitTrackRefs.participants;
+	const isStage = channel.isStage();
+	const {tracks, participants} = useMemo(() => {
+		if (!isStage) return liveKitTrackRefs;
+		const isOnStage = (participant: Participant) => {
+			const {connectionId} = parseVoiceParticipantIdentity(participant.identity);
+			return isStageSpeakerState(connectionId ? connectionVoiceStates[connectionId] : null);
+		};
+		return {
+			tracks: liveKitTrackRefs.tracks.filter((trackRef) => isOnStage(trackRef.participant)),
+			participants: liveKitTrackRefs.participants.filter(isOnStage),
+		};
+	}, [isStage, liveKitTrackRefs, connectionVoiceStates]);
 	const userCacheSize = Users.usersList.length;
 	const participantCount = useMemo(() => countKnownVoiceParticipants(participants), [participants, userCacheSize]);
 	const renderableTracks = useMemo(() => tracks.filter(isKnownVoiceTrackRef), [tracks, userCacheSize]);
@@ -330,25 +341,52 @@ export function useVoiceCallTracksAndLayout({channel, expandedUserIds}: UseVoice
 		channel.guildId ?? null,
 		channel.id,
 	);
-	const sortedCameraTracksAll = useMemo(
-		() => [...cameraTracksAll].sort(compareTracks),
-		[cameraTracksAll, compareTracks],
+	const videoCameraTracks = useMemo(
+		() =>
+			cameraTracksAll.filter((tr) => {
+				if (!isTrackReference(tr)) return false;
+				if (!tr.publication) return false;
+				return !tr.publication.isMuted;
+			}),
+		[cameraTracksAll],
 	);
-	const filteredCameraTracks = useMemo(() => {
-		if (VoiceSettings.showNonVideoParticipants) return cameraTracksAll;
-		return cameraTracksAll.filter((tr) => {
-			if (!isTrackReference(tr)) return false;
-			if (!tr.publication) return false;
-			return !tr.publication.isMuted;
-		});
-	}, [cameraTracksAll, VoiceSettings.showNonVideoParticipants]);
+	const mediaCameraTracks = isStage ? videoCameraTracks : cameraTracksAll;
+	const sortedCameraTracksAll = useMemo(
+		() => [...mediaCameraTracks].sort(compareTracks),
+		[mediaCameraTracks, compareTracks],
+	);
+	const filteredCameraTracks = VoiceSettings.showNonVideoParticipants && !isStage ? cameraTracksAll : videoCameraTracks;
 	const sortedFilteredCameraTracks = useMemo(
 		() => [...filteredCameraTracks].sort(compareTracks),
 		[filteredCameraTracks, compareTracks],
 	);
+	const showScreenSharePreviews = VoiceSettings.showScreenSharePreviews;
+	const showMyOwnScreenShare = VoiceSettings.showMyOwnScreenShare;
+	const visibleScreenShareTracks = useMemo(() => {
+		let tracks = screenShareTracksWithVirtual;
+		if (!showScreenSharePreviews)
+			tracks = tracks.filter((trackRef) => {
+				const {connectionId} = parseVoiceParticipantIdentity(trackRef.participant.identity);
+				if (!connectionId) return true;
+				if (connectionId === localConnectionId) return true;
+				return viewerStreamKeys.includes(getStreamKey(channel.guildId ?? null, channel.id, connectionId));
+			});
+		if (showMyOwnScreenShare || !localConnectionId) return tracks;
+		return tracks.filter(
+			(trackRef) => parseVoiceParticipantIdentity(trackRef.participant.identity).connectionId !== localConnectionId,
+		);
+	}, [
+		screenShareTracksWithVirtual,
+		showScreenSharePreviews,
+		showMyOwnScreenShare,
+		localConnectionId,
+		viewerStreamKeys,
+		channel.guildId,
+		channel.id,
+	]);
 	const sortedScreenShareTracksWithVirtual = useMemo(
-		() => [...screenShareTracksWithVirtual].sort(compareTracks),
-		[screenShareTracksWithVirtual, compareTracks],
+		() => [...visibleScreenShareTracks].sort(compareTracks),
+		[visibleScreenShareTracks, compareTracks],
 	);
 	const hasScreenShare = sortedScreenShareTracksWithVirtual.length > 0;
 	const prioritizeSpeakingParticipants = VoiceSettings.prioritizeSpeakingParticipants;
@@ -395,7 +433,14 @@ export function useVoiceCallTracksAndLayout({channel, expandedUserIds}: UseVoice
 				activityStates.delete(key);
 				activityState = undefined;
 			}
-			const priority = isStreaming ? 3 : isSpeaking ? 2 : activityState ? 1 : 0;
+			let priority = 0;
+			if (isStreaming) {
+				priority = 3;
+			} else if (isSpeaking) {
+				priority = 2;
+			} else if (activityState) {
+				priority = 1;
+			}
 			activeKeys.add(key);
 			activityByKey.set(key, {priority, promotedOrder: activityState?.promotedOrder ?? Number.MAX_SAFE_INTEGER});
 		}
@@ -466,11 +511,19 @@ export function useVoiceCallTracksAndLayout({channel, expandedUserIds}: UseVoice
 		}
 	}, [cameraTracksAll, VoiceSettings.showMyOwnCamera, localConnectionId]);
 	useEffect(() => {
+		if (showMyOwnScreenShare || !localConnectionId || !pinnedParticipantIdentity) return;
+		if (pinnedParticipantSource !== VoiceTrackSource.ScreenShare) return;
+		if (parseVoiceParticipantIdentity(pinnedParticipantIdentity).connectionId !== localConnectionId) return;
+		VoiceCallLayoutCommands.setPinnedParticipant(null);
+	}, [showMyOwnScreenShare, localConnectionId, pinnedParticipantIdentity, pinnedParticipantSource]);
+	useEffect(() => {
 		if (!pinnedParticipantIdentity) return;
 		if (cameraTracksAll.length === 0) return;
-		const stillExists = cameraTracksAll.some((tr) => tr.participant.identity === pinnedParticipantIdentity);
-		if (!stillExists) VoiceCallLayoutCommands.setPinnedParticipant(null);
-	}, [cameraTracksAll, pinnedParticipantIdentity]);
+		if (cameraTracksAll.some((tr) => tr.participant.identity === pinnedParticipantIdentity)) return;
+		const {connectionId} = parseVoiceParticipantIdentity(pinnedParticipantIdentity);
+		if (connectionVoiceStates[connectionId]?.channel_id === channel.id) return;
+		VoiceCallLayoutCommands.setPinnedParticipant(null);
+	}, [cameraTracksAll, channel.id, connectionVoiceStates, pinnedParticipantIdentity]);
 	const {
 		mainTrack: focusMainTrack,
 		carouselTracks,

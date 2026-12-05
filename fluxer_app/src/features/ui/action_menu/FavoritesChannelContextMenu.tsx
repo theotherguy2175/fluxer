@@ -19,6 +19,7 @@ import Favorites, {type FavoriteChannel} from '@app/features/messaging/state/Fav
 import {focusChannelTextareaAfterNavigation} from '@app/features/messaging/utils/ChannelTextareaFocusUtils';
 import * as NavigationCommands from '@app/features/navigation/commands/NavigationCommands';
 import Permission from '@app/features/permissions/state/Permission';
+import {SubMenu as MenuItemSubmenu} from '@app/features/ui/action_menu/ContextMenu';
 import {
 	ChangeNicknameIcon,
 	CopyLinkIcon,
@@ -38,13 +39,12 @@ import {
 import {DebugChannelMenuItem} from '@app/features/ui/action_menu/items/DebugMenuItems';
 import {MenuGroup} from '@app/features/ui/action_menu/MenuGroup';
 import {MenuItem} from '@app/features/ui/action_menu/MenuItem';
-import {MenuItemSubmenu} from '@app/features/ui/action_menu/MenuItemSubmenu';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import {modal} from '@app/features/ui/commands/ModalCommands';
 import * as TextCopyCommands from '@app/features/ui/commands/TextCopyCommands';
 import * as ToastCommands from '@app/features/ui/commands/ToastCommands';
 import UserSettings from '@app/features/user/state/UserSettings';
-import {ChannelTypes, Permissions} from '@fluxer/constants/src/ChannelConstants';
+import {ChannelTypes, isGuildVoiceLikeChannelType, Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {msg} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
@@ -137,7 +137,7 @@ export const FavoritesChannelContextMenu: React.FC<FavoritesChannelContextMenuPr
 			Permission.can(Permissions.MANAGE_CHANNELS, {channelId: channel.id, guildId: channel.guildId});
 		const canUpdateRtcRegion =
 			Boolean(channel.guildId) &&
-			channel.type === ChannelTypes.GUILD_VOICE &&
+			isGuildVoiceLikeChannelType(channel.type) &&
 			Permission.can(Permissions.UPDATE_RTC_REGION, {channelId: channel.id, guildId: channel.guildId});
 		const canEditChannel = canManageChannel || canUpdateRtcRegion;
 		const developerMode = UserSettings.developerMode;

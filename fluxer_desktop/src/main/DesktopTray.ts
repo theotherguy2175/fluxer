@@ -2,25 +2,51 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {BUILD_CHANNEL} from '@electron/common/BuildChannel';
+import {isolateBidiText} from '@electron/common/BidiIsolation';
+import {BUILD_CHANNEL, type BuildChannel} from '@electron/common/BuildChannel';
 import {getDesktopWindowBehaviorSettings} from '@electron/common/DesktopConfig';
+import {DESKTOP_APP_NAME} from '@electron/common/DesktopIdentity';
 import {createChildLogger} from '@electron/common/Logger';
 import type {
 	TrayPresenceStatus as SharedTrayPresenceStatus,
 	TrayActionPayload,
 	TrayRuntimeStatePayload,
 } from '@electron/common/Types';
+import {
+	getAccountEngineLabels,
+	getAccountEngineSummaries,
+	onAccountEngineSummaries,
+} from '@electron/main/AccountEngineHost';
+import {buildAccountMenuEntries, buildAccountMenuItems, createRefreshThrottle} from '@electron/main/AccountMenu';
+import {getAppResourcesPath} from '@electron/main/DesktopDistributionPath';
+import {getDesktopUpdateState, observeDesktopUpdateState} from '@electron/main/DesktopUpdateGate';
+import {
+	canCheckForUpdatesFromShell,
+	checkForUpdatesFromShell,
+	startDesktopUpdateFromShell,
+} from '@electron/main/DesktopUpdatePrompt';
+import {readKdePanelDark, readKdePanelDarkSync, watchKdePanelTheme} from '@electron/main/KdePanelTheme';
 import {relaunchStableLaunchPath} from '@electron/main/LinuxLaunchPath';
+import {getLinuxDesktop} from '@electron/main/LinuxSession';
 import {onLocaleChange, t} from '@electron/main/MainI18n';
-import {app, type BrowserWindow, clipboard, Menu, nativeImage, Tray} from 'electron';
+import {renderTrayIcon, resolveTrayIconAppearance, trayIconFollowsSystemTheme} from '@electron/main/TrayIconImage';
+import {describeUnreadBadge} from '@electron/main/UnreadBadge';
+import {app, type BrowserWindow, clipboard, Menu, nativeImage, nativeTheme, Tray} from 'electron';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const logger = createChildLogger('DesktopTray');
-const isCanary = BUILD_CHANNEL === 'canary';
-const APP_NAME = isCanary ? 'Fluxer Canary' : 'Fluxer';
-const ICON_DIR_NAME = isCanary ? 'icons-canary' : 'icons-stable';
-const TRAY_POSITION_GUID = isCanary ? '1a39981b-b4cc-46a4-8f7e-9fce187110f5' : '11c70c9f-a35d-4328-9040-f722dc5fa0a0';
+const ICON_DIR_NAMES: Record<BuildChannel, string> = {
+	stable: 'icons-stable',
+	canary: 'icons-canary',
+	development: 'icons-development',
+};
+const TRAY_POSITION_GUIDS: Record<BuildChannel, string> = {
+	stable: '11c70c9f-a35d-4328-9040-f722dc5fa0a0',
+	canary: '1a39981b-b4cc-46a4-8f7e-9fce187110f5',
+	development: 'd0070fe2-067b-419c-af26-6fd197700d63',
+};
+const APP_NAME = DESKTOP_APP_NAME;
+const ICON_DIR_NAME = ICON_DIR_NAMES[BUILD_CHANNEL];
+const TRAY_POSITION_GUID = TRAY_POSITION_GUIDS[BUILD_CHANNEL];
 
 interface DesktopTrayController {
 	createWindow: () => BrowserWindow;
@@ -41,10 +67,13 @@ let pendingTrayActionFlush: NodeJS.Timeout | null = null;
 let trayActionBridgeWebContentsId: number | null = null;
 let trayForcedExitTimer: NodeJS.Timeout | null = null;
 let pendingTrayActions: Array<TrayActionPayload> = [];
+let trayUnreadBadge = 0;
+let trayBaseIcon: Electron.NativeImage | null = null;
+let appliedTrayIconKey: string | null = null;
+const trayIconCache = new Map<string, Electron.NativeImage>();
 
-const BIDI_FIRST_STRONG_ISOLATE = '\u2068';
-const BIDI_POP_DIRECTIONAL_ISOLATE = '\u2069';
 const MAX_PENDING_TRAY_ACTIONS = 16;
+const ACCOUNT_MENU_REFRESH_INTERVAL_MS = 1000;
 const LINUX_TRAY_MENU_ACTION_DELAY_MS = 25;
 const TRAY_FORCED_EXIT_DELAY_MS = 5000;
 
@@ -57,14 +86,35 @@ const trayState: TrayRuntimeStatePayload = {
 	selfDeaf: false,
 	presenceStatus: null,
 	buildInfo: null,
+	hidePersonalInformation: false,
+	customCssOff: null,
 };
+
+const privacyListeners = new Set<() => void>();
+
+export function onAccountMenuPrivacyChange(listener: () => void): () => void {
+	privacyListeners.add(listener);
+	return () => privacyListeners.delete(listener);
+}
 
 export function updateTrayRuntimeState(update: Partial<TrayRuntimeStatePayload>, webContentsId?: number): void {
 	if (webContentsId !== undefined) {
 		trayActionBridgeWebContentsId = webContentsId;
 	}
+	if (typeof update.buildInfo === 'string' && update.buildInfo !== trayState.buildInfo) {
+		logger.info(`The renderer reported its build: ${update.buildInfo}`);
+	}
+	const privacyChanged =
+		typeof update.hidePersonalInformation === 'boolean' &&
+		update.hidePersonalInformation !== trayState.hidePersonalInformation;
+	const changed = (Object.keys(update) as Array<keyof TrayRuntimeStatePayload>).some(
+		(key) => update[key] !== trayState[key],
+	);
 	Object.assign(trayState, update);
-	refreshDesktopTrayMenu();
+	if (changed) refreshDesktopTrayMenu();
+	if (privacyChanged) {
+		for (const listener of Array.from(privacyListeners)) listener();
+	}
 	schedulePendingTrayActionFlush();
 }
 
@@ -152,17 +202,40 @@ function dispatchTrayAction(payload: TrayActionPayload): void {
 	}
 }
 
+function requestAccountSwitch(accountKey: string): void {
+	ensureMainWindowVisible();
+	dispatchTrayAction({action: 'switch-account', accountKey});
+}
+
+export function requestAccountSwitcher(): void {
+	ensureMainWindowVisible();
+	dispatchTrayAction({action: 'open-account-switcher'});
+}
+
+export function buildAccountSwitchMenuItems(): Array<Electron.MenuItemConstructorOptions> {
+	const entries = buildAccountMenuEntries(getAccountEngineLabels(), getAccountEngineSummaries(), t, {
+		hidePersonalInformation: trayState.hidePersonalInformation,
+	});
+	return buildAccountMenuItems(
+		entries,
+		{
+			switchAccount: (accountKey) => runTrayMenuAction(() => requestAccountSwitch(accountKey)),
+			openAccountSwitcher: () => runTrayMenuAction(requestAccountSwitcher),
+		},
+		t,
+	);
+}
+
 export function hasActiveDesktopTray(): boolean {
 	return Boolean(tray && !tray.isDestroyed());
 }
 
 function getCandidateIconDirs(): Array<string> {
 	const candidates = [
-		path.join(process.resourcesPath, 'icons'),
-		path.join(process.resourcesPath, ICON_DIR_NAME),
-		process.resourcesPath,
+		path.join(getAppResourcesPath(), 'icons'),
+		path.join(getAppResourcesPath(), ICON_DIR_NAME),
+		getAppResourcesPath(),
 		path.join(app.getAppPath(), 'build_resources', ICON_DIR_NAME),
-		path.resolve(__dirname, '../../build_resources', ICON_DIR_NAME),
 		path.resolve(process.cwd(), 'build_resources', ICON_DIR_NAME),
 		path.resolve(process.cwd(), 'fluxer_desktop', 'build_resources', ICON_DIR_NAME),
 		path.dirname(app.getPath('exe')),
@@ -226,6 +299,77 @@ function createTrayIcon(): Electron.NativeImage | null {
 	return createTrayImage(['256x256.png', '512x512.png', '128x128.png', '64x64.png', '48x48.png', 'icon.png']);
 }
 
+let darkKdePanel: boolean | null | undefined;
+let kdePanelReadGeneration = 0;
+
+function isKdeSession(): boolean {
+	return process.platform === 'linux' && getLinuxDesktop() === 'kde';
+}
+
+function getDarkKdePanel(): boolean | null {
+	if (!isKdeSession()) return null;
+	if (darkKdePanel === undefined) darkKdePanel = readKdePanelDarkSync();
+	return darkKdePanel;
+}
+
+function refreshKdePanelTheme(): void {
+	if (!isKdeSession()) return;
+	const generation = ++kdePanelReadGeneration;
+	void readKdePanelDark()
+		.then((dark) => {
+			if (generation !== kdePanelReadGeneration) return;
+			darkKdePanel = dark;
+			syncTrayIcon(false);
+		})
+		.catch((error: unknown) => logger.warn('Could not read the KDE panel colours', {error}));
+}
+
+function resolveTrayIcon(): {key: string; image: Electron.NativeImage} | null {
+	trayBaseIcon ??= createTrayIcon();
+	if (!trayBaseIcon) return null;
+	const settings = getDesktopWindowBehaviorSettings();
+	const linuxDesktop = getLinuxDesktop();
+	const appearance = resolveTrayIconAppearance({
+		platform: process.platform,
+		linuxDesktop,
+		coloredTrayIcon: settings.coloredTrayIcon,
+		monochromeTone: settings.monochromeTrayIconTone,
+		darkWindowsTaskbar: nativeTheme.shouldUseDarkColorsForSystemIntegratedUI,
+		darkKdePanel: getDarkKdePanel(),
+	});
+	const indicator = trayUnreadBadge !== 0;
+	const key = `${appearance}:${indicator}`;
+	let image = trayIconCache.get(key);
+	if (!image) {
+		image = renderTrayIcon(trayBaseIcon, appearance, indicator, process.platform, linuxDesktop);
+		trayIconCache.set(key, image);
+	}
+	return {key, image};
+}
+
+function getTrayToolTip(): string {
+	const description = describeUnreadBadge(trayUnreadBadge);
+	return description ? t('desktop.tray.toolTipWithUnread', {appName: APP_NAME, description}) : APP_NAME;
+}
+
+function syncTrayIcon(force: boolean): void {
+	if (!tray || tray.isDestroyed()) return;
+	const icon = resolveTrayIcon();
+	if (!icon) {
+		logger.warn('Tray icon asset could not be reloaded; keeping existing tray image');
+	} else if (force || icon.key !== appliedTrayIconKey) {
+		tray.setImage(icon.image);
+		appliedTrayIconKey = icon.key;
+	}
+	tray.setToolTip(getTrayToolTip());
+}
+
+export function setDesktopTrayUnreadBadge(badge: number): void {
+	if (badge === trayUnreadBadge) return;
+	trayUnreadBadge = badge;
+	syncTrayIcon(false);
+}
+
 function ensureMainWindowVisible(): void {
 	if (!controller) return;
 	const mainWindow = controller.getMainWindow();
@@ -259,7 +403,7 @@ function armTrayForcedExit(reason: 'quit' | 'restart'): void {
 	trayForcedExitTimer.unref?.();
 }
 
-function quitFromTray(): void {
+export function quitFromTray(): void {
 	if (!controller) {
 		destroyDesktopTray();
 		app.quit();
@@ -296,10 +440,6 @@ function runTrayMenuAction(action: () => void): void {
 	}
 	const timeout = setTimeout(run, LINUX_TRAY_MENU_ACTION_DELAY_MS);
 	timeout.unref?.();
-}
-
-function isolateUserText(value: string): string {
-	return `${BIDI_FIRST_STRONG_ISOLATE}${value}${BIDI_POP_DIRECTIONAL_ISOLATE}`;
 }
 
 function buildTrayMenu(): Menu {
@@ -362,6 +502,10 @@ function buildTrayMenu(): Menu {
 			],
 		},
 	];
+	const accountItems = buildAccountSwitchMenuItems();
+	if (accountItems.length > 0) {
+		menuTemplate.push({label: t('desktop.tray.accounts'), submenu: accountItems});
+	}
 	if (trayState.voiceConnected) {
 		menuTemplate.push({type: 'separator'});
 		menuTemplate.push({
@@ -374,16 +518,36 @@ function buildTrayMenu(): Menu {
 		});
 		menuTemplate.push({
 			label: trayState.voiceChannelLabel
-				? t('desktop.tray.disconnectFrom', {channel: isolateUserText(trayState.voiceChannelLabel)})
+				? t('desktop.tray.disconnectFrom', {channel: isolateBidiText(trayState.voiceChannelLabel)})
 				: t('desktop.tray.disconnectVoice'),
 			click: () => runTrayMenuAction(() => dispatchTrayAction({action: 'disconnect-voice'})),
 		});
 	}
 	menuTemplate.push({type: 'separator'});
-	menuTemplate.push({
-		label: t('desktop.tray.checkForUpdates'),
-		click: () => runTrayMenuAction(() => dispatchTrayAction({action: 'check-for-updates'})),
-	});
+	if (trayState.customCssOff !== null) {
+		menuTemplate.push({
+			label: t(trayState.customCssOff ? 'desktop.tray.turnOnCustomCss' : 'desktop.tray.turnOffCustomCss'),
+			click: () => runTrayMenuAction(() => dispatchTrayAction({action: 'toggle-custom-css'})),
+		});
+	}
+	const desktopUpdate = getDesktopUpdateState();
+	if (desktopUpdate.available) {
+		menuTemplate.push({
+			label: t(desktopUpdate.replacesShell === true ? 'desktop.tray.restartToUpdate' : 'desktop.tray.reloadToUpdate', {
+				appName: APP_NAME,
+			}),
+			click: () => runTrayMenuAction(startDesktopUpdateFromShell),
+		});
+	}
+	if (canCheckForUpdatesFromShell()) {
+		menuTemplate.push({
+			label: t('desktop.tray.checkForUpdates'),
+			click: () =>
+				runTrayMenuAction(() => {
+					void checkForUpdatesFromShell();
+				}),
+		});
+	}
 	if (trayState.buildInfo) {
 		menuTemplate.push({
 			label: t('desktop.tray.copyBuildInfo'),
@@ -409,14 +573,16 @@ function buildTrayMenu(): Menu {
 }
 
 function createTray(): Tray | null {
-	const trayIcon = createTrayIcon();
+	const trayIcon = resolveTrayIcon();
 	if (!trayIcon) {
 		logger.warn('Tray icon asset could not be resolved; tray disabled');
 		return null;
 	}
 	try {
-		const nextTray = process.platform === 'darwin' ? new Tray(trayIcon, TRAY_POSITION_GUID) : new Tray(trayIcon);
-		nextTray.setToolTip(APP_NAME);
+		const nextTray =
+			process.platform === 'darwin' ? new Tray(trayIcon.image, TRAY_POSITION_GUID) : new Tray(trayIcon.image);
+		appliedTrayIconKey = trayIcon.key;
+		nextTray.setToolTip(getTrayToolTip());
 		nextTray.setContextMenu(buildTrayMenu());
 		if (process.platform !== 'darwin') {
 			nextTray.on('click', toggleMainWindow);
@@ -495,13 +661,7 @@ export function applyDesktopWindowBehaviorSettings(): void {
 			tray = createTray();
 		}
 	} else {
-		const nextTrayIcon = createTrayIcon();
-		if (nextTrayIcon) {
-			tray.setImage(nextTrayIcon);
-		} else {
-			logger.warn('Tray icon asset could not be reloaded; keeping existing tray image');
-		}
-		tray.setToolTip(APP_NAME);
+		syncTrayIcon(true);
 	}
 	refreshDesktopTrayMenu();
 	revealHiddenWindowIfTrayUnavailable();
@@ -513,6 +673,7 @@ export function desktopTrayChangePendingRestart(): boolean {
 }
 
 let trayLocaleSubscribed = false;
+const accountMenuRefresh = createRefreshThrottle(() => refreshDesktopTrayMenu(), ACCOUNT_MENU_REFRESH_INTERVAL_MS);
 
 export function initializeDesktopTray(nextController: DesktopTrayController): void {
 	controller = nextController;
@@ -521,10 +682,22 @@ export function initializeDesktopTray(nextController: DesktopTrayController): vo
 		trayLocaleSubscribed = true;
 		onLocaleChange(() => {
 			if (tray && !tray.isDestroyed()) {
-				tray.setToolTip(APP_NAME);
+				tray.setToolTip(getTrayToolTip());
 			}
 			refreshDesktopTrayMenu();
 		});
+		if (trayIconFollowsSystemTheme(process.platform, getLinuxDesktop())) {
+			nativeTheme.on('updated', () => {
+				syncTrayIcon(false);
+				refreshKdePanelTheme();
+			});
+		}
+		if (isKdeSession()) {
+			watchKdePanelTheme(refreshKdePanelTheme);
+			refreshKdePanelTheme();
+		}
+		observeDesktopUpdateState(refreshDesktopTrayMenu);
+		onAccountEngineSummaries(accountMenuRefresh.schedule);
 	}
 }
 
@@ -534,6 +707,7 @@ export function destroyDesktopTray(): void {
 	controller = null;
 	trayActionBridgeWebContentsId = null;
 	pendingTrayActions = [];
+	accountMenuRefresh.cancel();
 	if (pendingTrayMenuRefresh) {
 		clearTimeout(pendingTrayMenuRefresh);
 		pendingTrayMenuRefresh = null;
