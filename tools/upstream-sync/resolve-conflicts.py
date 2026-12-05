@@ -18,9 +18,9 @@ import re
 import subprocess
 import sys
 
-TERMS = re.compile(r'soundboard|poll|entrance[_ -]?sound', re.I)
+TERMS = re.compile(r'soundboard|poll|entrance[_ -]?sound|music|navidrome|subsonic', re.I)
 CATALOG = re.compile(r'^(packages/errors/src/i18n/locales/|weblate/|packages/errors/.*weblate)')
-KEEP = re.compile(r"(^|['\"\s])(polls|soundboard_sounds)[._]|soundboard|poll", re.I)
+KEEP = re.compile(r"(^|['\"\s])(polls|soundboard_sounds)[._]|soundboard|poll|music", re.I)
 
 
 def unmerged():
