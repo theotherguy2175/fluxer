@@ -694,8 +694,7 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 													{track.name}
 												</span>
 												<span className={styles.rowMeta} data-flx="voice.music-menu.pick-meta">
-													{track.artist ? `${track.artist} · ` : ''}
-													{formatDuration(track.duration_ms)}
+													{`${track.artist ? `${track.artist} · ` : ''}${formatDuration(track.duration_ms)}`}
 												</span>
 											</span>
 										</button>
@@ -784,8 +783,7 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 										{track.name}
 									</span>
 									<span className={styles.rowMeta} data-flx="voice.music-menu.row-meta">
-										{track.artist ? `${track.artist} · ` : ''}
-										{formatDuration(track.duration_ms)}
+										{`${track.artist ? `${track.artist} · ` : ''}${formatDuration(track.duration_ms)}`}
 									</span>
 								</button>
 								{canManage && (

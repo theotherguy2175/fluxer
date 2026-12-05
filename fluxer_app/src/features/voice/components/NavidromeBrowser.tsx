@@ -166,8 +166,7 @@ export const NavidromeBrowser = observer(function NavidromeBrowser({guildId, onB
 					{song.title}
 				</span>
 				<span className={styles.rowMeta} data-flx="voice.navidrome-browser.row-meta">
-					{song.artist ? `${song.artist} · ` : ''}
-					{formatDuration(song.duration_ms)}
+					{`${song.artist ? `${song.artist} · ` : ''}${formatDuration(song.duration_ms)}`}
 				</span>
 			</span>
 			<button

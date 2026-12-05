@@ -355,7 +355,7 @@ const GuildMusicTab: React.FC<{guildId: string}> = observer(function GuildMusicT
 						) : (
 							<WarningCircleIcon size={18} weight="fill" data-flx="guild.guild-tabs.guild-music-tab.test-error-icon" />
 						)}{' '}
-						{testMessage(testResult)}
+						<span>{testMessage(testResult)}</span>
 					</p>
 				)}
 				<Switch
