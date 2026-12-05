@@ -355,6 +355,8 @@ export default defineConfig({
 								'http-api/stage-instances',
 								'http-api/guild-voice-states',
 								'http-api/entrance-sounds',
+								'http-api/soundboard',
+								'http-api/polls',
 							],
 						},
 					],

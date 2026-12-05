@@ -89,6 +89,8 @@ fn is_channel_scoped(event: String) -> Bool {
     | "MESSAGE_REACTION_REMOVE"
     | "MESSAGE_REACTION_REMOVE_ALL"
     | "MESSAGE_REACTION_REMOVE_EMOJI"
+    | "MESSAGE_POLL_VOTE_ADD"
+    | "MESSAGE_POLL_VOTE_REMOVE"
     | "TYPING_START"
     | "CHANNEL_PINS_UPDATE"
     | "WEBHOOKS_UPDATE"
@@ -106,7 +108,9 @@ pub fn is_message_access(event: String) -> Bool {
     | "MESSAGE_REACTION_ADD"
     | "MESSAGE_REACTION_REMOVE"
     | "MESSAGE_REACTION_REMOVE_ALL"
-    | "MESSAGE_REACTION_REMOVE_EMOJI" -> True
+    | "MESSAGE_REACTION_REMOVE_EMOJI"
+    | "MESSAGE_POLL_VOTE_ADD"
+    | "MESSAGE_POLL_VOTE_REMOVE" -> True
     _ -> False
   }
 }
@@ -131,14 +135,22 @@ pub fn is_reaction(event: String) -> Bool {
   event == "MESSAGE_REACTION_ADD" || event == "MESSAGE_REACTION_REMOVE"
 }
 
+// Fork feature (polls): a vote is placed and session-tagged like a reaction.
+pub fn is_poll_vote(event: String) -> Bool {
+  event == "MESSAGE_POLL_VOTE_ADD" || event == "MESSAGE_POLL_VOTE_REMOVE"
+}
+
 pub fn member_placement(event: String) -> Placement {
   case event {
     "MESSAGE_CREATE"
     | "MESSAGE_UPDATE"
     | "MESSAGE_DELETE"
     | "MESSAGE_DELETE_BULK" -> MessagePlacement
-    "TYPING_START" | "MESSAGE_REACTION_ADD" | "MESSAGE_REACTION_REMOVE" ->
-      UserPlacement
+    "TYPING_START"
+    | "MESSAGE_REACTION_ADD"
+    | "MESSAGE_REACTION_REMOVE"
+    | "MESSAGE_POLL_VOTE_ADD"
+    | "MESSAGE_POLL_VOTE_REMOVE" -> UserPlacement
     _ -> NoPlacement
   }
 }
