@@ -3,6 +3,7 @@
 import {
 	SOUNDBOARD_EMOJI_MAX_LENGTH,
 	SOUNDBOARD_MAX_BYTES,
+	SOUNDBOARD_MAX_MIN_VOLUME_PERCENT,
 	SOUNDBOARD_MAX_SOUNDS_CEILING,
 	SOUNDBOARD_MAX_VOLUME,
 	SOUNDBOARD_MIN_DURATION_MS,
@@ -102,6 +103,7 @@ export const GuildSoundboardSoundListResponse = z.object({
 	max_duration_ms_ceiling: z.number().int(),
 	max_sounds_ceiling: z.number().int(),
 	restart_on_repeat: z.boolean(),
+	min_volume_percent: z.number().int(),
 });
 
 export type GuildSoundboardSoundListResponse = z.infer<typeof GuildSoundboardSoundListResponse>;
@@ -110,6 +112,7 @@ export const GuildSoundboardSettingsResponse = z.object({
 	max_duration_ms: z.number().int(),
 	max_sounds: z.number().int(),
 	restart_on_repeat: z.boolean(),
+	min_volume_percent: z.number().int(),
 });
 
 export type GuildSoundboardSettingsResponse = z.infer<typeof GuildSoundboardSettingsResponse>;
@@ -118,6 +121,7 @@ export const GuildSoundboardSettingsUpdateRequest = z.object({
 	max_duration_ms: z.number().int().min(SOUNDBOARD_MIN_DURATION_MS),
 	max_sounds: z.number().int().min(1).max(SOUNDBOARD_MAX_SOUNDS_CEILING),
 	restart_on_repeat: z.boolean(),
+	min_volume_percent: z.number().int().min(0).max(SOUNDBOARD_MAX_MIN_VOLUME_PERCENT).optional(),
 });
 
 export type GuildSoundboardSettingsUpdateRequest = z.infer<typeof GuildSoundboardSettingsUpdateRequest>;

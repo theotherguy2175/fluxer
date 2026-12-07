@@ -57,6 +57,7 @@ describe('handleSoundboardSoundPlay', () => {
 			url: 'https://example.invalid/soundboard.mp3',
 			volume: 0.5,
 			restartOnRepeat: false,
+			minVolumePercent: 0,
 		});
 		expect(SoundboardActivity.notifyPlayed).toHaveBeenCalledWith('user-1', {
 			emojiId: null,

@@ -111,6 +111,7 @@ export class GuildSoundboardPlayService {
 			emoji_name: library.sound.emojiName,
 			emoji_animated: library.sound.emojiAnimated,
 			restart_on_repeat: limits.restartOnRepeat,
+			min_volume_percent: limits.minVolumePercent,
 		};
 		const deliveredTo = new Set<string>();
 		for (const state of voiceStates) {

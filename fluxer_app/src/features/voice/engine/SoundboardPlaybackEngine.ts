@@ -21,6 +21,8 @@ interface PlayParams {
 	url: string;
 	volume?: number;
 	restartOnRepeat?: boolean;
+	/** Community floor (percent) on the member's own soundboard volume slider. */
+	minVolumePercent?: number;
 }
 
 class SoundboardPlaybackEngine {
@@ -151,7 +153,8 @@ class SoundboardPlaybackEngine {
 		// controls go through a perceptual curve so 50% sounds half as loud; the
 		// upstream output/master volumes are applied as-is. Hard-capped so a stack
 		// of boosts cannot blow out the output.
-		const soundboardGain = soundboardMultiplierToGain(VoiceSettings.getSoundboardVolume() / 100);
+		const memberVolumePct = Math.max(VoiceSettings.getSoundboardVolume(), params.minVolumePercent ?? 0);
+		const soundboardGain = soundboardMultiplierToGain(memberVolumePct / 100);
 		const soundGain = soundboardMultiplierToGain(soundVolume);
 		const gainValue = Math.max(
 			0,

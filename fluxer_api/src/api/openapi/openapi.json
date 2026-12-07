@@ -12745,7 +12745,7 @@
 						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
 					}
 				},
-				"description": "Sets the maximum soundboard sound duration, sound count, and repeat-playback behavior for the guild. Requires the Manage Guild permission.",
+				"description": "Sets the maximum soundboard sound duration, sound count, repeat-playback behavior, and minimum member playback volume for the guild. Requires the Manage Guild permission.",
 				"security": [{"botToken": []}, {"sessionToken": []}],
 				"parameters": [
 					{
@@ -38966,7 +38966,8 @@
 					"max_sounds": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
 					"max_duration_ms_ceiling": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
 					"max_sounds_ceiling": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
-					"restart_on_repeat": {"type": "boolean"}
+					"restart_on_repeat": {"type": "boolean"},
+					"min_volume_percent": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}
 				},
 				"required": [
 					"sounds",
@@ -38974,7 +38975,8 @@
 					"max_sounds",
 					"max_duration_ms_ceiling",
 					"max_sounds_ceiling",
-					"restart_on_repeat"
+					"restart_on_repeat",
+					"min_volume_percent"
 				],
 				"additionalProperties": false
 			},
@@ -38983,7 +38985,8 @@
 				"properties": {
 					"max_duration_ms": {"type": "integer", "minimum": 100, "maximum": 9007199254740991},
 					"max_sounds": {"type": "integer", "minimum": 1, "maximum": 200},
-					"restart_on_repeat": {"type": "boolean"}
+					"restart_on_repeat": {"type": "boolean"},
+					"min_volume_percent": {"type": "integer", "minimum": 0, "maximum": 100}
 				},
 				"required": ["max_duration_ms", "max_sounds", "restart_on_repeat"]
 			},
@@ -38992,9 +38995,10 @@
 				"properties": {
 					"max_duration_ms": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
 					"max_sounds": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
-					"restart_on_repeat": {"type": "boolean"}
+					"restart_on_repeat": {"type": "boolean"},
+					"min_volume_percent": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}
 				},
-				"required": ["max_duration_ms", "max_sounds", "restart_on_repeat"],
+				"required": ["max_duration_ms", "max_sounds", "restart_on_repeat", "min_volume_percent"],
 				"additionalProperties": false
 			},
 			"GuildRoleUpdateRequest": {

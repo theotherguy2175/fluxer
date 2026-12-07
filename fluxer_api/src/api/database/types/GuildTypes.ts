@@ -363,6 +363,7 @@ export interface GuildSoundboardSettingsRow {
 	max_duration_ms: number;
 	max_sounds: number;
 	restart_on_repeat: Nullish<boolean>;
+	min_volume_percent: Nullish<number>;
 	version: number;
 }
 
@@ -371,6 +372,7 @@ export const GUILD_SOUNDBOARD_SETTINGS_COLUMNS = [
 	'max_duration_ms',
 	'max_sounds',
 	'restart_on_repeat',
+	'min_volume_percent',
 	'version',
 ] as const satisfies ReadonlyArray<keyof GuildSoundboardSettingsRow>;
 

@@ -93,9 +93,11 @@ interface EffectiveSoundboardLimits {
 	maxDurationMsCeiling: number;
 	maxSoundsCeiling: number;
 	restartOnRepeat: boolean;
+	minVolumePercent: number;
 }
 
 const SOUNDBOARD_DEFAULT_RESTART_ON_REPEAT = false;
+const SOUNDBOARD_DEFAULT_MIN_VOLUME_PERCENT = 0;
 
 export class GuildSoundboardService {
 	constructor(
@@ -178,6 +180,7 @@ export class GuildSoundboardService {
 			maxDurationMsCeiling: instance.maxDurationMs,
 			maxSoundsCeiling: instance.maxSounds,
 			restartOnRepeat: settings?.restart_on_repeat ?? SOUNDBOARD_DEFAULT_RESTART_ON_REPEAT,
+			minVolumePercent: settings?.min_volume_percent ?? SOUNDBOARD_DEFAULT_MIN_VOLUME_PERCENT,
 		};
 	}
 
@@ -203,7 +206,7 @@ export class GuildSoundboardService {
 	async updateSettings(
 		userId: UserID,
 		guildId: GuildID,
-		params: {maxDurationMs: number; maxSounds: number; restartOnRepeat: boolean},
+		params: {maxDurationMs: number; maxSounds: number; restartOnRepeat: boolean; minVolumePercent?: number},
 	): Promise<EffectiveSoundboardLimits> {
 		this.assertEnabled();
 		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.MANAGE_GUILD});
@@ -237,6 +240,8 @@ export class GuildSoundboardService {
 			max_duration_ms: requestedDurationMs,
 			max_sounds: requestedSounds,
 			restart_on_repeat: params.restartOnRepeat,
+			min_volume_percent:
+				params.minVolumePercent ?? existing?.min_volume_percent ?? SOUNDBOARD_DEFAULT_MIN_VOLUME_PERCENT,
 			version: (existing?.version ?? 0) + 1,
 		};
 		await this.repository.upsertSettings(row);

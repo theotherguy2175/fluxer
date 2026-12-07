@@ -62,6 +62,7 @@ Returns every sound the guild has, together with the guild's effective limits.
 | max_duration_ms_ceiling | integer | The instance cap on `max_duration_ms` |
 | max_sounds_ceiling | integer | The instance cap on `max_sounds` |
 | restart_on_repeat | boolean | Whether playing a sound again while it is still playing restarts it instead of layering |
+| min_volume_percent | integer | Floor, in percent, on each member's own soundboard volume setting in this guild. 0 means no floor |
 
 ### Response
 
@@ -188,6 +189,7 @@ Sets the guild's own bounds. Each numeric value can only tighten the matching in
 | max_duration_ms | integer | Longest clip to accept, 100 to the instance cap |
 | max_sounds | integer | Most sounds to hold, 1 to the instance cap |
 | restart_on_repeat | boolean | Restart a sound that is played again while still playing |
+| min_volume_percent | integer | Optional. Floor on members' soundboard volume, 0 to 100. Omit to keep the stored value |
 
 ### Settings validation
 
@@ -205,6 +207,7 @@ Both return 400 `INVALID_FORM_BODY` with the entry on the offending field.
 | max_duration_ms | integer | The stored bound |
 | max_sounds | integer | The stored bound |
 | restart_on_repeat | boolean | The stored flag |
+| min_volume_percent | integer | The stored floor |
 
 ### Response
 

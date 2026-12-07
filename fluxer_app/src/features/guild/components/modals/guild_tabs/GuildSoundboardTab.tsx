@@ -112,6 +112,10 @@ const INSTANCE_CAP_ERROR_DESCRIPTOR = msg({
 	message: 'This instance limits this to {max}. Ask an instance admin to raise it.',
 	comment: 'Inline error under a soundboard limit input when the entered value exceeds the instance-wide ceiling.',
 });
+const MIN_VOLUME_ERROR_DESCRIPTOR = msg({
+	message: 'Enter a whole number from 0 to 100.',
+	comment: 'Inline error under the soundboard minimum playback volume input when the value is not 0 to 100.',
+});
 const COUNT_BELOW_INSTALLED_ERROR_DESCRIPTOR = msg({
 	message: 'This community already has {installed} sounds. Delete some before setting a lower limit.',
 	comment: 'Inline error under the max-sounds input when the value is below the number of sounds already uploaded.',
@@ -142,6 +146,8 @@ const GuildSoundboardTab: React.FC<{guildId: string}> = observer(function GuildS
 	const [countInput, setCountInput] = useState('');
 	const [restartOnRepeat, setRestartOnRepeat] = useState(false);
 	const [savedRestartOnRepeat, setSavedRestartOnRepeat] = useState(false);
+	const [minVolumeInput, setMinVolumeInput] = useState('0');
+	const [savedMinVolumePercent, setSavedMinVolumePercent] = useState(0);
 	const [savingLimits, setSavingLimits] = useState(false);
 	const soundboardEnabled = GuildSoundboardCommands.isSoundboardEnabled(guildId);
 	const canCreateExpressions = Permission.can(Permissions.CREATE_EXPRESSIONS, {guildId});
@@ -169,6 +175,8 @@ const GuildSoundboardTab: React.FC<{guildId: string}> = observer(function GuildS
 			setCountInput(String(soundList.maxSounds));
 			setRestartOnRepeat(soundList.restartOnRepeat);
 			setSavedRestartOnRepeat(soundList.restartOnRepeat);
+			setMinVolumeInput(String(soundList.minVolumePercent));
+			setSavedMinVolumePercent(soundList.minVolumePercent);
 			setFetchStatus('success');
 		} catch (error) {
 			logger.error('Failed to fetch soundboard sounds', error);
@@ -301,9 +309,10 @@ const GuildSoundboardTab: React.FC<{guildId: string}> = observer(function GuildS
 				url: sound.url,
 				volume: sound.volume,
 				restartOnRepeat,
+				minVolumePercent: savedMinVolumePercent,
 			});
 		},
-		[restartOnRepeat],
+		[restartOnRepeat, savedMinVolumePercent],
 	);
 	const parsedDurationMs = Math.round(Number.parseFloat(durationInput) * 1000);
 	const parsedCount = Math.round(Number.parseFloat(countInput));
@@ -316,16 +325,27 @@ const GuildSoundboardTab: React.FC<{guildId: string}> = observer(function GuildS
 	const durationError = durationOverCap
 		? i18n._(INSTANCE_CAP_ERROR_DESCRIPTOR, {max: `${maxDurationSecCeiling}s`})
 		: undefined;
-	const countError = countOverCap
-		? i18n._(INSTANCE_CAP_ERROR_DESCRIPTOR, {max: String(maxSoundsCeiling)})
-		: countBelowInstalled
-			? i18n._(COUNT_BELOW_INSTALLED_ERROR_DESCRIPTOR, {installed: sounds.length})
-			: undefined;
+	let countError: string | undefined;
+	if (countOverCap) {
+		countError = i18n._(INSTANCE_CAP_ERROR_DESCRIPTOR, {max: String(maxSoundsCeiling)});
+	} else if (countBelowInstalled) {
+		countError = i18n._(COUNT_BELOW_INSTALLED_ERROR_DESCRIPTOR, {installed: sounds.length});
+	}
+	const parsedMinVolume = Math.round(Number.parseFloat(minVolumeInput));
+	const minVolumeInvalid = !Number.isFinite(parsedMinVolume) || parsedMinVolume < 0 || parsedMinVolume > 100;
 	const limitsValid =
-		!durationOutOfRange && !durationOverCap && !countOutOfRange && !countOverCap && !countBelowInstalled;
+		!durationOutOfRange &&
+		!durationOverCap &&
+		!countOutOfRange &&
+		!countOverCap &&
+		!countBelowInstalled &&
+		!minVolumeInvalid;
 	const limitsDirty =
 		limitsValid &&
-		(parsedDurationMs !== maxDurationMs || parsedCount !== maxSounds || restartOnRepeat !== savedRestartOnRepeat);
+		(parsedDurationMs !== maxDurationMs ||
+			parsedCount !== maxSounds ||
+			restartOnRepeat !== savedRestartOnRepeat ||
+			parsedMinVolume !== savedMinVolumePercent);
 	const handleSaveLimits = useCallback(async () => {
 		if (!limitsValid || savingLimits) return;
 		setSavingLimits(true);
@@ -334,6 +354,7 @@ const GuildSoundboardTab: React.FC<{guildId: string}> = observer(function GuildS
 				maxDurationMs: parsedDurationMs,
 				maxSounds: parsedCount,
 				restartOnRepeat,
+				minVolumePercent: parsedMinVolume,
 			});
 			setMaxDurationMs(result.max_duration_ms);
 			setMaxSounds(result.max_sounds);
@@ -341,6 +362,8 @@ const GuildSoundboardTab: React.FC<{guildId: string}> = observer(function GuildS
 			setCountInput(String(result.max_sounds));
 			setRestartOnRepeat(result.restart_on_repeat);
 			setSavedRestartOnRepeat(result.restart_on_repeat);
+			setMinVolumeInput(String(result.min_volume_percent));
+			setSavedMinVolumePercent(result.min_volume_percent);
 		} catch (error) {
 			logger.error('Failed to save soundboard limits', error);
 			const validationErrors = failureValidationErrors(error);
@@ -357,7 +380,7 @@ const GuildSoundboardTab: React.FC<{guildId: string}> = observer(function GuildS
 		} finally {
 			setSavingLimits(false);
 		}
-	}, [guildId, limitsValid, savingLimits, parsedDurationMs, parsedCount, restartOnRepeat, i18n]);
+	}, [guildId, limitsValid, savingLimits, parsedDurationMs, parsedCount, restartOnRepeat, parsedMinVolume, i18n]);
 	return (
 		<div className={styles.container} data-flx="guild.guild-tabs.guild-soundboard-tab.container">
 			{!soundboardEnabled && (
@@ -443,7 +466,23 @@ const GuildSoundboardTab: React.FC<{guildId: string}> = observer(function GuildS
 							onChange={(event) => setCountInput(event.currentTarget.value)}
 							data-flx="guild.guild-tabs.guild-soundboard-tab.limits-count-input"
 						/>
+						<Input
+							type="number"
+							label={<Trans>Minimum playback volume (%)</Trans>}
+							value={minVolumeInput}
+							min={0}
+							max={100}
+							step={1}
+							error={minVolumeInvalid ? i18n._(MIN_VOLUME_ERROR_DESCRIPTOR) : undefined}
+							onChange={(event) => setMinVolumeInput(event.currentTarget.value)}
+							data-flx="guild.guild-tabs.guild-soundboard-tab.limits-min-volume-input"
+						/>
 					</div>
+					<p className={styles.limitHint} data-flx="guild.guild-tabs.guild-soundboard-tab.min-volume-hint">
+						<Trans>
+							Members can't turn their own soundboard volume below this level in this community. 0 means no minimum.
+						</Trans>
+					</p>
 					<Switch
 						value={restartOnRepeat}
 						onChange={setRestartOnRepeat}

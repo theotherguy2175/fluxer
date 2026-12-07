@@ -20,6 +20,7 @@ export interface SoundboardLibrary {
 	maxDurationMsCeiling: number;
 	maxSoundsCeiling: number;
 	restartOnRepeat: boolean;
+	minVolumePercent: number;
 }
 
 export async function list(guildId: string): Promise<SoundboardLibrary> {
@@ -31,6 +32,7 @@ export async function list(guildId: string): Promise<SoundboardLibrary> {
 			max_duration_ms_ceiling: number;
 			max_sounds_ceiling: number;
 			restart_on_repeat: boolean;
+			min_volume_percent?: number;
 		}>(Endpoints.GUILD_SOUNDBOARD_SOUNDS(guildId));
 		return {
 			sounds: response.body.sounds,
@@ -39,6 +41,7 @@ export async function list(guildId: string): Promise<SoundboardLibrary> {
 			maxDurationMsCeiling: response.body.max_duration_ms_ceiling,
 			maxSoundsCeiling: response.body.max_sounds_ceiling,
 			restartOnRepeat: response.body.restart_on_repeat,
+			minVolumePercent: response.body.min_volume_percent ?? 0,
 		};
 	} catch (error) {
 		logger.error(`Failed to list soundboard sounds for guild ${guildId}:`, error);
@@ -123,7 +126,7 @@ export async function remove(guildId: string, soundId: string): Promise<void> {
 
 export async function updateSettings(
 	guildId: string,
-	data: {maxDurationMs: number; maxSounds: number; restartOnRepeat: boolean},
+	data: {maxDurationMs: number; maxSounds: number; restartOnRepeat: boolean; minVolumePercent: number},
 ): Promise<GuildSoundboardSettingsResponse> {
 	try {
 		const response = await http.patch<GuildSoundboardSettingsResponse>(Endpoints.GUILD_SOUNDBOARD_SETTINGS(guildId), {
@@ -131,6 +134,7 @@ export async function updateSettings(
 				max_duration_ms: data.maxDurationMs,
 				max_sounds: data.maxSounds,
 				restart_on_repeat: data.restartOnRepeat,
+				min_volume_percent: data.minVolumePercent,
 			},
 		});
 		return response.body;
