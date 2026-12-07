@@ -15,6 +15,8 @@ const MAX_MASTER_VOLUME_PERCENT = 200;
 const MAX_GAIN = 4;
 
 interface PlayParams {
+	/** Who triggered the play; sounds are tracked per player so one player cannot cut off another's copy. */
+	userId?: string | null;
 	hash: string;
 	url: string;
 	volume?: number;
@@ -99,8 +101,12 @@ class SoundboardPlaybackEngine {
 		});
 	}
 
-	private stopActiveSources(hash: string): void {
-		const sources = this.activeSources.get(hash);
+	private sourceKey(userId: string | null | undefined, hash: string): string {
+		return `${userId ?? ''}:${hash}`;
+	}
+
+	private stopActiveSources(key: string): void {
+		const sources = this.activeSources.get(key);
 		if (!sources) return;
 		for (const source of sources) {
 			source.onended = null;
@@ -108,11 +114,25 @@ class SoundboardPlaybackEngine {
 				source.stop();
 			} catch {}
 		}
-		this.activeSources.delete(hash);
+		this.activeSources.delete(key);
+	}
+
+	stopForUser(userId: string): void {
+		const prefix = `${userId}:`;
+		for (const key of [...this.activeSources.keys()]) {
+			if (key.startsWith(prefix)) this.stopActiveSources(key);
+		}
+	}
+
+	stopAll(): void {
+		for (const key of [...this.activeSources.keys()]) {
+			this.stopActiveSources(key);
+		}
 	}
 
 	async play(params: PlayParams): Promise<void> {
 		const {hash, url} = params;
+		const key = this.sourceKey(params.userId, hash);
 		const soundVolume = Math.max(0, Math.min(SOUNDBOARD_MAX_VOLUME, params.volume ?? 1));
 		if (getEffectiveAudioState().effectiveDeaf) return;
 		if (StreamerMode.shouldDisableSounds) return;
@@ -121,7 +141,7 @@ class SoundboardPlaybackEngine {
 		if (!ctx) return;
 		this.applyOutputDevice(ctx);
 		if (params.restartOnRepeat) {
-			this.stopActiveSources(hash);
+			this.stopActiveSources(key);
 		}
 		const buffer = await this.fetchAndDecode(url, hash);
 		if (!buffer) return;
@@ -143,18 +163,18 @@ class SoundboardPlaybackEngine {
 			const gain = ctx.createGain();
 			gain.gain.value = gainValue;
 			source.connect(gain).connect(ctx.destination);
-			let sources = this.activeSources.get(hash);
+			let sources = this.activeSources.get(key);
 			if (!sources) {
 				sources = new Set();
-				this.activeSources.set(hash, sources);
+				this.activeSources.set(key, sources);
 			}
 			sources.add(source);
 			source.onended = () => {
-				const current = this.activeSources.get(hash);
+				const current = this.activeSources.get(key);
 				if (!current) return;
 				current.delete(source);
 				if (current.size === 0) {
-					this.activeSources.delete(hash);
+					this.activeSources.delete(key);
 				}
 			};
 			source.start();

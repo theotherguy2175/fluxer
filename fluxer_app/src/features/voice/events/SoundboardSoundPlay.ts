@@ -36,6 +36,7 @@ export function handleSoundboardSoundPlay(data: SoundboardSoundPlayPayload, _con
 		return;
 	}
 	void SoundboardPlaybackEngine.play({
+		userId: data.user_id,
 		hash: data.hash,
 		url: data.url,
 		volume: data.volume,

@@ -7,6 +7,7 @@ import {SoundType} from '@app/features/notification/utils/SoundUtils';
 import {Logger} from '@app/features/platform/utils/AppLogger';
 import * as SoundCommands from '@app/features/ui/commands/SoundCommands';
 import Users from '@app/features/user/state/Users';
+import SoundboardPlaybackEngine from '@app/features/voice/engine/SoundboardPlaybackEngine';
 import VoiceRuntime from '@app/features/voice/engine/VoiceRuntime';
 import {
 	discardVoiceJoinChimeSequence,
@@ -144,6 +145,11 @@ export function handleVoiceStateUpdate(rawData: VoiceStateUpdatePayload, _contex
 			VoiceRuntime.getAllVoiceStatesInChannel(previousState.guild_id, previousState.channel_id),
 		).some((state) => state.user_id === data.user_id && state.connection_id !== data.connection_id);
 		if (!otherConnectionRemains) {
+			if (data.user_id === Users.getCurrentUser()?.id) {
+				SoundboardPlaybackEngine.stopAll();
+			} else {
+				SoundboardPlaybackEngine.stopForUser(data.user_id);
+			}
 			discardVoiceJoinChimeSequence({userId: data.user_id, channelId: previousState.channel_id});
 		}
 	}
