@@ -447,10 +447,10 @@ export const SoundboardMenu: React.FC<SoundboardMenuProps> = observer(({guildId,
 			<div className={styles.volumeRow} data-flx="voice.soundboard-menu.volume-row">
 				<SpeakerHighIcon size={16} data-flx="voice.soundboard-menu.volume-icon" />
 				<Slider
-					value={soundboardVolume}
-					defaultValue={soundboardVolume}
+					value={Math.max(soundboardVolume, minVolumePercent)}
+					defaultValue={Math.max(soundboardVolume, minVolumePercent)}
 					factoryDefaultValue={100}
-					minValue={0}
+					minValue={minVolumePercent}
 					maxValue={200}
 					step={1}
 					ariaLabel={i18n._(MY_VOLUME_DESCRIPTOR)}

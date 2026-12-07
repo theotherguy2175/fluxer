@@ -16527,11 +16527,6 @@ msgstr "Voer een geldige gebruikersnaam in."
 msgid "Enter a whole number between {min} and {max}."
 msgstr ""
 
-#. Inline error under the soundboard minimum playback volume input when the value is not 0 to 100.
-#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
-msgid "Enter a whole number from 0 to 100."
-msgstr ""
-
 #. Error under the from address field in the setup wizard.
 #: src/features/app/components/setup/SetupEmailSteps.tsx
 msgid "Enter an email address."
@@ -24015,7 +24010,7 @@ msgid "Members are visible after you join."
 msgstr "Leden zijn zichtbaar nadat je lid wordt."
 
 #: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
-msgid "Members can't turn their own soundboard volume below this level in this community. 0 means no minimum."
+msgid "Members can't turn their own soundboard volume below this level in this community. 0% means no minimum."
 msgstr ""
 
 #. Option in the send dialog. Only members of one chosen community can claim the gift.
@@ -24592,7 +24587,12 @@ msgid "Minimize window"
 msgstr "Venster minimaliseren"
 
 #: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
-msgid "Minimum playback volume (%)"
+msgid "Minimum playback volume"
+msgstr ""
+
+#. Accessible label for the community slider that sets the lowest soundboard volume members can use.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Minimum soundboard playback volume"
 msgstr ""
 
 #. US state name, shown next to the country name in the mature content gate.
@@ -38743,6 +38743,10 @@ msgstr "Meldingsbalk voor het accepteren van de voorwaarden"
 #: src/features/app/components/dialogs/components/DesktopSettingsView.tsx
 msgid "Terms of service"
 msgstr "Gebruiksvoorwaarden"
+
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Test at this volume"
+msgstr ""
 
 #. Button that checks the Navidrome address and login without saving them.
 #: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
