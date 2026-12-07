@@ -100,6 +100,11 @@ msgstr ""
 msgid "{actor} added a permission override for the role {role} in {channel}"
 msgstr ""
 
+#. Activity log summary for a sound that was added to the community soundboard when its name was not recorded. {actor} is the member who added it, shown as a clickable user chip, or the word System.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "{actor} added a soundboard sound"
+msgstr ""
+
 #. Activity log summary for a sticker that was added to the community when its name was not recorded. {actor} is the member who added it, shown as a clickable user chip, or the word System.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogExpressionMessageMessages.ts
 msgid "{actor} added a sticker"
@@ -123,6 +128,11 @@ msgstr ""
 #. Activity log summary for a custom emoji that was uploaded or copied to the community. {actor} is the member who added it, shown as a clickable user chip, or the word System. {emoji} is the emoji, shown as its image when it still exists, followed by its name between colons, for example :blobcat:.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogExpressionMessageMessages.ts
 msgid "{actor} added the emoji {emoji}"
+msgstr ""
+
+#. Activity log summary for a sound that was uploaded to the community soundboard. {actor} is the member who added it, shown as a clickable user chip, or the word System. {name} is the sound name, shown in bold. The app adds the bold, so do not add ** or <b>.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "{actor} added the soundboard sound {name}"
 msgstr ""
 
 #. Activity log summary for a sticker that was uploaded or copied to the community. {actor} is the member who added it, shown as a clickable user chip, or the word System. {name} is the sticker name, shown in bold. The app adds the bold, so do not add ** or <b>.
@@ -355,6 +365,11 @@ msgstr ""
 msgid "{actor} deleted a message in {channel}"
 msgstr ""
 
+#. Activity log summary for a sound that was deleted from the community soundboard when its name was not recorded. {actor} is the member who deleted it, shown as a clickable user chip, or the word System.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "{actor} deleted a soundboard sound"
+msgstr ""
+
 #. Activity log summary for a sticker that was deleted when its name was not recorded. {actor} is the member who deleted it, shown as a clickable user chip, or the word System.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogExpressionMessageMessages.ts
 msgid "{actor} deleted a sticker"
@@ -430,6 +445,11 @@ msgstr ""
 msgid "{actor} deleted the role {role}"
 msgstr ""
 
+#. Activity log summary for a sound that was deleted from the community soundboard. {actor} is the member who deleted it, shown as a clickable user chip, or the word System. {name} is the name of the deleted sound, shown in bold. The app adds the bold, so do not add ** or <b>.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "{actor} deleted the soundboard sound {name}"
+msgstr ""
+
 #. Activity log summary when a stage channel was deleted. {actor} is the member who made the change, shown as a clickable user chip, or the word System. {channel} is the deleted channel, shown as a channel chip with the name it had.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogChannelMessages.ts
 msgid "{actor} deleted the stage channel {channel}"
@@ -483,6 +503,11 @@ msgstr ""
 #. Activity log summary for a member who removed themselves from a voice channel using moderator tools, when the channel was not recorded. {actor} is that member, shown as a clickable user chip.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogMemberMessages.ts
 msgid "{actor} disconnected from voice"
+msgstr ""
+
+#. Activity log summary for a poll that a moderator closed before its timer ran out. {actor} is the member who ended it, shown as a clickable user chip, or the word System.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "{actor} ended a poll early"
 msgstr ""
 
 #. Activity log summary when a stage was ended. {actor} is the member who made the change, shown as a clickable user chip, or the word System. {channel} is the stage channel, shown as a channel chip with its name.
@@ -695,6 +720,11 @@ msgstr ""
 msgid "{actor} renamed the role {oldName} to {newName}"
 msgstr ""
 
+#. Activity log summary for a soundboard sound that got a new name and no other change. {actor} is the member who renamed it, shown as a clickable user chip, or the word System. {oldName} is the previous sound name and {newName} is the new one, both shown in bold. The app adds the bold, so do not add ** or <b>.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "{actor} renamed the soundboard sound {oldName} to {newName}"
+msgstr ""
+
 #. Activity log summary when the only change to a stage channel was its name. {actor} is the member who made the change, shown as a clickable user chip, or the word System. {oldName} is the name before the change and {newName} the name after, both shown in bold. The app adds the bold, so do not add ** or <b>.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogChannelMessages.ts
 msgid "{actor} renamed the stage channel {oldName} to {newName}"
@@ -835,6 +865,11 @@ msgstr ""
 msgid "{actor} updated {target}"
 msgstr ""
 
+#. Activity log summary for a soundboard sound that was edited when the sound name is not known. The changes are listed as detail lines below it. {actor} is the member who edited it, shown as a clickable user chip, or the word System.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "{actor} updated a soundboard sound"
+msgstr ""
+
 #. Activity log summary for a sticker that was edited when the sticker name is not known. The changes are listed as detail lines below it. {actor} is the member who edited it, shown as a clickable user chip, or the word System.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogExpressionMessageMessages.ts
 msgid "{actor} updated a sticker"
@@ -918,6 +953,11 @@ msgstr ""
 #. Activity log summary for a change to the roles of a member when several roles changed at once or the changed role was not recorded. Each role that changed is listed as a detail line below. {actor} is the member who changed the roles, shown as a clickable user chip, or the word System. {target} is the member whose roles changed, shown as a clickable user chip.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogMemberMessages.ts
 msgid "{actor} updated the roles of {target}"
+msgstr ""
+
+#. Activity log summary for a soundboard sound that was edited. The changes are listed as detail lines below it. {actor} is the member who edited it, shown as a clickable user chip, or the word System. {name} is the sound name, shown in bold. The app adds the bold, so do not add ** or <b>.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "{actor} updated the soundboard sound {name}"
 msgstr ""
 
 #. Activity log summary when settings of a stage channel were changed. The changes are listed as detail rows below it. {actor} is the member who made the change, shown as a clickable user chip, or the word System. {channel} is the channel, shown as a channel chip with its name.
@@ -1303,6 +1343,14 @@ msgstr ""
 msgid "{count, plural, one {# connection} other {# connections}}"
 msgstr ""
 
+#: src/features/channel/components/MessagePoll.tsx
+msgid "{count, plural, one {# day left} other {# days left}}"
+msgstr ""
+
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "{count, plural, one {# day} other {# days}}"
+msgstr ""
+
 #. Button in the status bar of the quick CSS editor that opens the list of problems.
 #: src/features/theme_settings/components/QuickCssStatusBar.tsx
 msgid "{count, plural, one {# error} other {# errors}}"
@@ -1317,6 +1365,14 @@ msgstr ""
 #: src/features/channel/components/channel_header_components/developer_tools/AccountPremiumMenu.tsx
 #: src/features/channel/components/channel_header_components/developer_tools/DeveloperOptionLabels.ts
 msgid "{count, plural, one {# gift} other {# gifts}}"
+msgstr ""
+
+#: src/features/channel/components/MessagePoll.tsx
+msgid "{count, plural, one {# hour left} other {# hours left}}"
+msgstr ""
+
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "{count, plural, one {# hour} other {# hours}}"
 msgstr ""
 
 #. Attachment summary in the forward modal message preview when the message has images and no videos. count is the number of images.
@@ -1355,6 +1411,10 @@ msgstr ""
 #. Message count on a thread chip and in the thread browser. count is the number of messages.
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
 msgid "{count, plural, one {# message} other {# messages}}"
+msgstr ""
+
+#: src/features/channel/components/MessagePoll.tsx
+msgid "{count, plural, one {# minute left} other {# minutes left}}"
 msgstr ""
 
 #. Last quick switcher row in another account section. count is how many more unread or mentioned channels that account has. accountName is the account display name.
@@ -1428,6 +1488,21 @@ msgstr ""
 msgid "{count, plural, one {# second} other {# seconds}}"
 msgstr ""
 
+#. Shown while making a playlist: how many songs are ticked. {count} is a number.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "{count, plural, one {# song picked} other {# songs picked}}"
+msgstr ""
+
+#. Number of songs in a music source. {count} is a number.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "{count, plural, one {# song} other {# songs}}"
+msgstr ""
+
+#. Hint under the music sources showing how many are ticked. {count} is a number.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "{count, plural, one {# source selected} other {# sources selected}}"
+msgstr ""
+
 #. Option of the "Tab size" setting in the quick CSS editor.
 #: src/features/theme_settings/components/QuickCssEditorSettings.tsx
 msgid "{count, plural, one {# space} other {# spaces}}"
@@ -1453,9 +1528,18 @@ msgstr ""
 msgid "{count, plural, one {# video} other {# videos}}"
 msgstr ""
 
+#: src/features/channel/components/MessagePoll.tsx
+#: src/features/channel/components/PollResultMessage.tsx
+msgid "{count, plural, one {# vote} other {# votes}}"
+msgstr ""
+
 #. Button in the status bar of the quick CSS editor that opens the list of problems.
 #: src/features/theme_settings/components/QuickCssStatusBar.tsx
 msgid "{count, plural, one {# warning} other {# warnings}}"
+msgstr ""
+
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "{count, plural, one {# week} other {# weeks}}"
 msgstr ""
 
 #. Compact age label shown beside a list row (DM list, invite list). count is a number of days; the "d" is an abbreviation of "days". Keep it as short as possible; it sits in a narrow column.
@@ -1627,6 +1711,11 @@ msgstr ""
 #. Note under the Operator Pass total when buying more than one pass. {count} is the number of passes, 2 or more, and {price} the price of one pass with currency, including tax. The passes are paid once and never renew.
 #: src/features/premium/components/operator_pass/checkout/OperatorPassPriceBlock.tsx
 msgid "{count} × {price}, including tax, paid once."
+msgstr ""
+
+#. Shown after adding Navidrome songs when some were not added. {count} is a number.
+#: src/features/voice/components/NavidromeBrowser.tsx
+msgid "{count} skipped (already added, too long, or an unsupported format)"
 msgstr ""
 
 #. Character counter next to the stage topic field. {count} is the current length and {max} the limit.
@@ -2560,6 +2649,11 @@ msgstr ""
 msgid "{seconds, plural, one {Your invite link expires in # second.} other {Your invite link expires in # seconds.}}"
 msgstr ""
 
+#. Shows how many sources of a group are ticked, for example "2 of 5". Both are numbers.
+#: src/features/voice/components/MusicSourceList.tsx
+msgid "{selected} of {total}"
+msgstr ""
+
 #: src/features/auth/flow/GiftHeader.tsx
 msgid "{sender} sent you a gift"
 msgstr ""
@@ -2773,6 +2867,26 @@ msgstr ""
 #: src/features/messaging/utils/SystemMessageUtils.tsx
 #: src/features/voice/components/stage/StageSystemMessage.tsx
 msgid "{username} started the stage."
+msgstr ""
+
+#. placeholder {0}: outcome.winners.join(', ')
+#: src/features/channel/components/PollResultMessage.tsx
+msgid "{username}’s poll {pollLink} has ended in a tie between <0>{0}</0> ({votes})."
+msgstr ""
+
+#. placeholder {0}: outcome.winners[0]
+#. placeholder {1}: outcome.percent
+#: src/features/channel/components/PollResultMessage.tsx
+msgid "{username}’s poll {pollLink} has ended. <0>{0}</0> won with {1}% of {votes}."
+msgstr ""
+
+#: src/features/channel/components/PollResultMessage.tsx
+msgid "{username}’s poll {pollLink} has ended. Nobody voted."
+msgstr ""
+
+#. Plain-text summary of a poll-result system message, used in notifications and channel previews. {username} is the poll author.
+#: src/features/messaging/utils/SystemMessageUtils.tsx
+msgid "{username}'s poll has ended"
 msgstr ""
 
 #. Download speed in kilobytes per second in the desktop update window. {value} is an already formatted number. Use the local abbreviation.
@@ -3280,6 +3394,7 @@ msgid "A number is added after your username, like {example}. You can change bot
 msgstr ""
 
 #. Description for has:poll. Sentence case, no trailing punctuation.
+#: src/features/channel/components/PollResultMessage.tsx
 #: src/features/search/utils/SearchUtils.ts
 msgid "a poll"
 msgstr ""
@@ -3827,6 +3942,11 @@ msgstr ""
 msgid "Add action."
 msgstr ""
 
+#. Button that adds every song of an album to the library.
+#: src/features/voice/components/NavidromeBrowser.tsx
+msgid "Add album"
+msgstr ""
+
 #. Button on the startup screen shown when the current account's instance is offline or not responding. Restarts the app signed out so the person can sign in to an account on any instance. The current account stays saved.
 #. Last tile in the account switcher grid, and the title of the step it opens, where another saved account is added by signing in or registering.
 #: src/features/app/components/BootstrapErrorScreen.tsx
@@ -4103,6 +4223,11 @@ msgstr ""
 msgid "Add another reaction"
 msgstr ""
 
+#. Button that adds another poll answer field.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Add answer"
+msgstr ""
+
 #. OAuth authorization destination step title. The user chooses where a bot will be added.
 #: src/features/auth/components/pages/oauth_authorize_page/OAuthCommunityStep.tsx
 msgid "Add bot to a destination"
@@ -4277,6 +4402,18 @@ msgstr ""
 msgid "Add some CSS before sharing."
 msgstr ""
 
+#. Button that adds one Navidrome song to the library.
+#. Button that uploads a song to the community library.
+#: src/features/voice/components/MusicMenu.tsx
+#: src/features/voice/components/NavidromeBrowser.tsx
+msgid "Add song"
+msgstr ""
+
+#. Tile in the voice soundboard popover to upload a new sound.
+#: src/features/voice/components/SoundboardMenu.tsx
+msgid "Add Sound"
+msgstr ""
+
 #. Action that opens the add-sticker modal.
 #: src/features/expressions/components/modals/AddGuildStickerModal.tsx
 msgid "Add sticker"
@@ -4313,7 +4450,9 @@ msgid "Add to dictionary"
 msgstr ""
 
 #. Action label that pins the current channel, DM, or attachment to the favorites list.
+#. Tooltip on the star button of a soundboard sound tile.
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
+#: src/features/voice/components/SoundboardMenu.tsx
 msgid "Add to favorites"
 msgstr ""
 
@@ -4354,6 +4493,11 @@ msgstr ""
 
 #: src/features/user/components/modals/tabs/chat_settings_tab/SearchEnginesTab.tsx
 msgid "Add your own translators with a custom URL pattern. Use <0>{query}</0> as a placeholder for the text to translate."
+msgstr ""
+
+#. Confirmation after adding Navidrome songs. {count} is a number.
+#: src/features/voice/components/NavidromeBrowser.tsx
+msgid "Added {count} to the library"
 msgstr ""
 
 #: src/features/user/components/modals/tabs/account_security_tab/SecurityTab.tsx
@@ -4452,6 +4596,10 @@ msgstr ""
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/user/components/settings_utils/section_registry/SharedDescriptors.ts
 msgid "Address"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Adds Navidrome to the music menu in voice channels: browse and add songs, and play its playlists or a random mix."
 msgstr ""
 
 #. Description for the custom profile option in the voice tab.
@@ -4689,6 +4837,11 @@ msgstr ""
 msgid "All messages"
 msgstr ""
 
+#. Name of the Navidrome source, inside the Navidrome group, that plays random songs from the whole Navidrome library.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "All songs"
+msgstr ""
+
 #: src/features/user/components/modals/tabs/component_gallery_tab/IndicatorsTab.tsx
 msgid "All status types"
 msgstr ""
@@ -4782,6 +4935,11 @@ msgstr ""
 msgid "Allow capital letters and spaces in text channel names. Off restricts names to lowercase with hyphens and underscores."
 msgstr ""
 
+#. Toggle in the poll composer. When on, voters may withdraw or switch their vote while the poll is open.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Allow changing votes"
+msgstr ""
+
 #. Toggle label that allows DMs from members of this community.
 #: src/features/ui/action_menu/items/BulkSettingsMenuItems.tsx
 msgid "Allow direct messages"
@@ -4843,9 +5001,22 @@ msgstr ""
 msgid "Allow microphone"
 msgstr ""
 
+#. Toggle in the poll composer letting voters pick more than one answer.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Allow multiple answers"
+msgstr ""
+
 #. Switch label in community settings. On by default for new communities, owners can turn it off.
 #: src/features/guild/components/modals/guild_tabs/guild_overview_tab/sections/GuildVisitsSection.tsx
 msgid "Allow people to preview this community before joining"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Allow polls in this community"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Allow polls with multiple answers"
 msgstr ""
 
 #. Settings search entry description. One-line summary of what the settings search entry controls.
@@ -4979,6 +5150,10 @@ msgstr ""
 msgid "Allows members to start threads that only invited members and moderators can see."
 msgstr ""
 
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
+msgid "Already bound to \"{soundConflictName}\" in this community. Pick a different key."
+msgstr ""
+
 #. Title of the error modal shown when the channel or category no longer exists.
 #: src/features/app/components/alerts/ChannelDeleteFailedModal.tsx
 msgid "Already deleted"
@@ -5009,6 +5184,14 @@ msgstr ""
 #: src/features/app/components/setup/SetupServicesStep.tsx
 #: src/features/app/components/setup/SetupWizardSteps.tsx
 msgid "Already set up"
+msgstr ""
+
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
+msgid "Already used by one of your custom Fluxer shortcuts. Pick a different key."
+msgstr ""
+
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
+msgid "Already used by the Fluxer shortcut \"{fluxerConflict}\". Pick a different key."
 msgstr ""
 
 #. Unchecked checkbox in the privacy setup modal. When checked, the new setting also replaces the setting of the listed communities.
@@ -5390,9 +5573,19 @@ msgstr ""
 msgid "Another round checkbox"
 msgstr ""
 
+#. Placeholder of one poll answer field. {index} is its 1-based position.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Answer {index}"
+msgstr ""
+
 #. Keyboard shortcut action label shown in the shortcuts list and keybind editor. Keep short, sentence case.
 #: src/features/input/state/input_keybind/shared.ts
 msgid "Answer the incoming call"
+msgstr ""
+
+#. Label above the list of poll answer fields.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Answers"
 msgstr ""
 
 #: src/features/user/components/modals/tabs/keybinds_tab/shared.ts
@@ -6436,6 +6629,7 @@ msgstr ""
 
 #. Accessible label of the back button on the Plutonium page in the mobile layout.
 #. Button in the Operator Pass checkout dialog that goes back to the previous step.
+#. Button that returns to the main music menu.
 #: src/features/auth/flow/IpAuthorizationScreen.tsx
 #: src/features/connection/components/modals/AddConnectionModal.tsx
 #: src/features/guild/components/modals/add_guild_modal/GuildCreateForm.tsx
@@ -6444,6 +6638,7 @@ msgstr ""
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
 #: src/features/moderation/components/report/ReportStepDetails.tsx
 #: src/features/premium/components/modals/OperatorPassCheckoutModal.tsx
+#: src/features/voice/components/MusicMenu.tsx
 msgid "Back"
 msgstr ""
 
@@ -6465,6 +6660,11 @@ msgstr ""
 #. Button or menu action label in the channel and chat gif picker header. Keep it concise.
 #: src/features/channel/components/pickers/gif/GifPickerHeader.tsx
 msgid "Back to GIF categories"
+msgstr ""
+
+#. Button that leaves the Navidrome browser.
+#: src/features/voice/components/NavidromeBrowser.tsx
+msgid "Back to library"
 msgstr ""
 
 #: src/features/user/components/modals/tabs/applications_tab/ApplicationDetail.tsx
@@ -7172,6 +7372,11 @@ msgstr ""
 #. Plutonium page perk card body about global emojis and stickers.
 #: src/features/premium/components/plutonium_page/PlutoniumPageMessages.ts
 msgid "Bring custom emojis and stickers from any of your communities into every chat and community you're in."
+msgstr ""
+
+#. Button that opens the OS file picker to choose a different audio file.
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Browse"
 msgstr ""
 
 #. Title of the modal shown when the browser autoplay policy blocks voice audio until the user interacts.
@@ -8257,6 +8462,11 @@ msgstr ""
 msgid "Changed the description from {oldText} to {newText}"
 msgstr ""
 
+#. Activity log detail line under an edited soundboard sound, for a sound whose emoji was set, replaced or removed. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "Changed the emoji"
+msgstr ""
+
 #. Activity log detail line under a community settings update, shown when the explicit content filter setting changed. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person. {oldFilter} is the previous setting and {newFilter} is the new setting, each shown as Off, Filter members without roles or Filter everyone.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogGuildMessages.ts
 msgid "Changed the explicit content filter from {oldFilter} to {newFilter}"
@@ -8304,6 +8514,7 @@ msgid "Changed the message history threshold from {oldDate} to {newDate}"
 msgstr ""
 
 #. Activity log detail line under an edited role that got a new name along with other changes. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person. {oldName} is the role name before the change and {newName} is the role name after it. Do not swap them. The app shows both in bold, so do not add ** or <b> around them.
+#. Activity log detail line under an edited soundboard sound, for a sound that got a new name. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person. Keep the word name so the line says what changed. {oldName} is the previous sound name and {newName} is the new one, both shown in bold. The app adds the bold, so do not add ** or <b>.
 #. Activity log detail line under an edited sticker, for a sticker that got a new name. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person. Keep the word name so the line says what changed. {oldName} is the previous sticker name and {newName} is the new one, both shown in bold. The app adds the bold, so do not add ** or <b>.
 #. Activity log detail row under an updated channel whose name changed along with other settings. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person. {oldName} is the name before the change and {newName} the name after, both shown in bold. The app adds the bold, so do not add ** or <b>.
 #. Activity log detail row under an updated thread whose name changed. It is a past tense record, never an instruction. {oldName} and {newName} are shown in bold by the app.
@@ -8312,6 +8523,7 @@ msgstr ""
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogExpressionMessageMessages.ts
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogInviteWebhookMessages.ts
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogRoleMessages.ts
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogThreadPresentation.ts
 msgid "Changed the name from {oldName} to {newName}"
 msgstr ""
@@ -8364,6 +8576,11 @@ msgstr ""
 #. Activity log detail row under an updated voice channel whose fixed voice server region changed. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person. {oldRegion} is the region identifier before the change and {newRegion} the identifier after, both shown in bold. The app adds the bold, so do not add ** or <b>.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogChannelMessages.ts
 msgid "Changed the voice region from {oldRegion} to {newRegion}"
+msgstr ""
+
+#. Activity log detail line under an edited soundboard sound, for a sound whose playback volume was changed. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person. {oldVolume} and {newVolume} are whole numbers from 0 to 100, and the percent sign stays after each.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "Changed the volume from {oldVolume}% to {newVolume}%"
 msgstr ""
 
 #. Shown at the bottom of the quick CSS editor window while it edits quick CSS.
@@ -8903,9 +9120,16 @@ msgstr ""
 msgid "Choose an action."
 msgstr ""
 
+#. Accessible label for the emoji picker button in the soundboard modal.
 #. Button or menu action label in the custom status bottom sheet. Keep it concise.
 #: src/features/user/utils/UserMessageDescriptors.ts
+#: src/features/voice/components/SoundboardSoundModal.tsx
 msgid "Choose an emoji"
+msgstr ""
+
+#. Accessible label of the emoji picker button next to a poll answer.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Choose an emoji for this answer"
 msgstr ""
 
 #. Text on the empty drop area of a branding image field in the setup wizard.
@@ -9064,6 +9288,10 @@ msgstr ""
 #. Settings section description. One-line summary of what the settings section controls.
 #: src/features/user/components/settings_utils/section_registry/VoiceVideoSections.ts
 msgid "Choose whether joining a peer-to-peer call asks for confirmation first."
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Choose whether members can create polls here and how big they can be. Each value is capped by the instance limit shown beside it. Requires Manage Community."
 msgstr ""
 
 #. Body of the inline alert in Privacy > Friends & direct messages, shown until the user reviews their direct message setting.
@@ -9419,6 +9647,11 @@ msgstr ""
 msgid "Click to enable pinging the user you're replying to."
 msgstr ""
 
+#. Shown when the browser blocked autoplay and the listener must click once to start music.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Click to hear the music"
+msgstr ""
+
 #. Muted second line of the emoji hover tooltip, hinting that clicking the emoji opens its info card.
 #: src/features/expressions/components/ExpressionHoverTooltipContent.tsx
 msgid "Click to learn more"
@@ -9445,6 +9678,11 @@ msgstr ""
 #. Label in the messaging formatting elements.
 #: src/features/messaging/components/markdown/renderers/common/FormattingElements.tsx
 msgid "Click to reveal spoiler"
+msgstr ""
+
+#. Placeholder on the soundboard emoji picker button when no emoji is chosen.
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Click to select"
 msgstr ""
 
 #. Label in the reaction tooltip popout.
@@ -9965,6 +10203,11 @@ msgstr ""
 
 #: src/features/moderation/components/report/ReportStepDetails.tsx
 msgid "Community ID is required."
+msgstr ""
+
+#. Name of the music source made of the songs saved in this community.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Community library"
 msgstr ""
 
 #. Title of the developer-mode community member debug modal.
@@ -10553,6 +10796,10 @@ msgstr ""
 msgid "Connect a microphone and try again."
 msgstr ""
 
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Connect this community to a Navidrome music server so members can add its songs to the music library and play its playlists in voice channels. Songs stay on your server and are streamed from there. Use a dedicated read-only Navidrome account. Requires Manage Community."
+msgstr ""
+
 #. Permission name: allows joining voice channels.
 #. Primary CTA in the mobile voice-channel lobby bottom sheet. Joins the voice channel.
 #: src/features/permissions/utils/PermissionLabelDescriptors.ts
@@ -10573,6 +10820,11 @@ msgstr ""
 #. Lowercase state label used inside channel-list accessible text for the current voice channel.
 #: src/features/app/components/layout/ChannelItem.tsx
 msgid "connected"
+msgstr ""
+
+#. Shown after a successful Navidrome connection test. {server} is the server software and version.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Connected to {server}."
 msgstr ""
 
 #. Section header in the mobile direct-call lobby bottom sheet when connected. Groups in-call controls.
@@ -10875,6 +11127,11 @@ msgstr ""
 #. Settings section description. One-line summary of what the settings section controls.
 #: src/features/user/components/settings_utils/section_registry/PrivacySafetySections.ts
 msgid "Control how mature or sensitive media is filtered in different contexts."
+msgstr ""
+
+#. Permission name: allows controlling the shared music player in voice channels.
+#: src/features/permissions/utils/PermissionLabelDescriptors.ts
+msgid "Control music"
 msgstr ""
 
 #. Settings search entry description. One-line summary of what the settings search entry controls.
@@ -11380,6 +11637,26 @@ msgstr ""
 msgid "Could not load this page"
 msgstr ""
 
+#. Shown when a Navidrome connection test could not reach the server.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Could not reach that server. Check the address and that Navidrome is running."
+msgstr ""
+
+#. Error shown when the Navidrome music server cannot be reached.
+#: src/features/voice/components/NavidromeBrowser.tsx
+msgid "Could not reach the music server."
+msgstr ""
+
+#. Title of the error dialog shown when saving community music settings fails.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Could not save music settings"
+msgstr ""
+
+#. Title of the error dialog shown when saving community poll settings fails.
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Could not save poll settings"
+msgstr ""
+
 #. Body of the modal shown when a screen share attempt fails. Advises the user to try sharing the full screen.
 #: src/features/voice/components/alerts/ScreenShareFailedModal.tsx
 msgid "Could not start the screen share. The selected source may no longer be available or may have blocked capture. Try sharing your entire screen or monitor instead of a specific window."
@@ -11585,6 +11862,11 @@ msgstr ""
 #. Error modal title shown when role deletion fails.
 #: src/features/guild/components/modals/guild_tabs/GuildRolesTab.tsx
 msgid "Couldn't delete role"
+msgstr ""
+
+#. Title of the error dialog shown when deleting a soundboard sound fails.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Couldn't delete sound"
 msgstr ""
 
 #. Title of the generic fallback error modal shown when deleting a category fails.
@@ -11892,9 +12174,19 @@ msgstr ""
 msgid "Couldn't save entrance sound"
 msgstr ""
 
+#. Title of the error modal shown when saving the guild soundboard limits fails.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Couldn't save soundboard limits"
+msgstr ""
+
 #. Toast shown when saving a forum tag fails. detail is the server error.
 #: src/features/forum/utils/ForumMessageDescriptors.ts
 msgid "Couldn't save the tag: {detail}"
+msgstr ""
+
+#. Title of the soundboard save error modal.
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Couldn't save this sound"
 msgstr ""
 
 #. Toast when saving the Operators' wall settings or the welcome in #operators failed.
@@ -12313,6 +12605,18 @@ msgstr ""
 msgid "Create or join a community"
 msgstr ""
 
+#. Short label in the channel and chat textarea plus menu. Opens the poll composer. Keep it concise.
+#. Title of the dialog for composing a new poll.
+#: src/features/channel/components/textarea/TextareaPlusMenu.tsx
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Create poll"
+msgstr ""
+
+#. Permission description in the role/permission editor for the Send Polls permission.
+#: src/features/permissions/utils/PermissionLabelDescriptors.ts
+msgid "Create polls in text channels. Voting on polls only needs permission to read the channel."
+msgstr ""
+
 #. Permission name in forum and media channel permissions. Lets members create posts.
 #: src/features/forum/utils/ForumMessageDescriptors.ts
 msgid "Create posts"
@@ -12601,8 +12905,10 @@ msgstr ""
 msgid "Currently: {mutedText}"
 msgstr ""
 
+#. Duration choice that reveals a field for typing a number of hours.
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #. Streaming preset label in the stream settings menu. Lets user pick resolution and frame rate manually.
+#: src/features/messaging/components/CreatePollModal.tsx
 #: src/features/user/components/modals/tabs/notifications_tab/NotificationsTabSounds.tsx
 #: src/features/user/components/settings_utils/section_registry/ThemesSections.ts
 #: src/features/voice/utils/VoiceSharedMessageDescriptors.ts
@@ -13206,6 +13512,10 @@ msgstr ""
 msgid "Default color"
 msgstr ""
 
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Default duration (hours)"
+msgstr ""
+
 #. Short label in the channel and chat autocomplete emoji. Keep it concise.
 #: src/features/channel/components/AutocompleteEmoji.tsx
 msgid "Default emoji"
@@ -13316,6 +13626,7 @@ msgctxt "us-state"
 msgid "Delaware"
 msgstr ""
 
+#. Button label to delete a soundboard sound.
 #. Button or menu action label in the channel and chat embed audio. Keep it concise. Keep the tone plain and specific.
 #. Button or menu action label in the channel and chat media container. Keep it concise. Keep the tone plain and specific.
 #. Button or menu action label in the messaging commands. Keep it concise. Keep the tone plain and specific.
@@ -13330,12 +13641,14 @@ msgstr ""
 #: src/features/channel/components/pickers/memes/DeleteMemeConfirmation.tsx
 #: src/features/emoji/components/emojis/EmojiListItem.tsx
 #: src/features/emoji/components/stickers/StickerGridItem.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
 #: src/features/messaging/commands/MessageCommands.tsx
 #: src/features/platform/utils/DesktopLocaleBridge.ts
 #: src/features/user/components/modals/tabs/account_security_tab/SecurityTab.tsx
 #: src/features/user/components/modals/tabs/component_gallery_tab/ComponentGalleryTabButtonsTab.tsx
 #: src/features/user/components/modals/tabs/component_gallery_tab/index.tsx
 #: src/features/user/components/settings_utils/section_registry/SharedDescriptors.ts
+#: src/features/voice/components/SoundboardSoundModal.tsx
 msgid "Delete"
 msgstr "o weka"
 
@@ -13352,6 +13665,11 @@ msgstr ""
 #. Body of the destructive delete confirmation alert in the saved media picker. memeName is the user-chosen name. Keep quotation marks.
 #: src/features/channel/components/pickers/memes/DeleteMemeConfirmation.tsx
 msgid "Delete \"{memeName}\"? Can't be undone."
+msgstr ""
+
+#. Body of the confirmation dialog for deleting a soundboard sound. {name} is the sound name.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Delete \"{name}\" from the soundboard? This cannot be undone."
 msgstr ""
 
 #. Confirm dialog body before deleting a sticker.
@@ -13512,6 +13830,11 @@ msgstr ""
 msgid "Delete passkey {passkeyName}"
 msgstr ""
 
+#. Button that deletes a community music playlist. The songs stay in the library.
+#: src/features/voice/components/MusicSourceList.tsx
+msgid "Delete playlist"
+msgstr ""
+
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/user/components/settings_utils/search_index/ChatSettingsIndex.ts
 msgid "Delete prompt"
@@ -13535,6 +13858,16 @@ msgstr ""
 #: src/features/channel/components/MobileMemesPicker.tsx
 #: src/features/channel/components/pickers/memes/DeleteMemeConfirmation.tsx
 msgid "Delete saved media"
+msgstr ""
+
+#. Button that deletes a song from the library.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Delete song"
+msgstr ""
+
+#. Title of the confirmation dialog for deleting a soundboard sound.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Delete sound"
 msgstr ""
 
 #. Destructive action that deletes the selected sticker.
@@ -13615,6 +13948,11 @@ msgstr ""
 #. Confirmation modal title for the destructive "delete all my messages in this thread" action. Also shown for forum and media posts.
 #: src/features/channel/hooks/useDeleteMyMessagesInChannel.tsx
 msgid "Delete your messages in this thread?"
+msgstr ""
+
+#. Second-click confirmation shown on a playlist after its delete button was pressed once.
+#: src/features/voice/components/MusicSourceList.tsx
+msgid "Delete?"
 msgstr ""
 
 #. Activity log detail line under a ban, shown when the ban also deleted the messages the banned user sent shortly before it. This matches the "Delete message history" choice in the ban dialog. "The member" is the banned user, a single person. {duration} is how far back from the ban the messages were deleted, shown as a full duration phrase such as "1 hour" or "7 days". The number and unit change at runtime, so do not put an article, adjective or case ending next to {duration} that has to agree with it. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person.
@@ -14336,7 +14674,9 @@ msgstr ""
 msgid "Discard voice message"
 msgstr ""
 
+#. Button that removes the connected Navidrome server and forgets its login.
 #. Voice action label. Leaves the current voice call or disconnects a user from voice chat.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
 #: src/features/voice/utils/VoiceMessageDescriptors.ts
 msgid "Disconnect"
 msgstr "o tawa weka"
@@ -14914,6 +15254,10 @@ msgstr ""
 msgid "Drag and drop a sticker file here (one at a time)"
 msgstr ""
 
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Drag and drop an audio file here (one at a time)"
+msgstr ""
+
 #. Label in the community upload drop zone.
 #: src/features/guild/components/UploadDropZone.tsx
 msgid "Drag and drop area for file upload"
@@ -15046,6 +15390,11 @@ msgstr ""
 msgid "Duplicate role"
 msgstr ""
 
+#. Label above the poll duration choices.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Duration"
+msgstr ""
+
 #. Field label in the voice connection status popout. Shows how long the current voice session has been connected.
 #: src/features/voice/components/voice_connection_status/shared.ts
 msgid "Duration:"
@@ -15132,12 +15481,14 @@ msgid "Echo cancellation"
 msgstr ""
 
 #. Action label for opening the edit flow for the selected item.
+#. Button label to edit a soundboard sound.
 #. Button or menu action label in the linked accounts tab. Keep it concise.
 #. Menu action on a sent gift in the gift inventory. Opens the dialog to change who can claim it.
 #. Tooltip of the toggle that returns from the preview to editing a new forum post.
 #. Top-level native menu bar title (Edit menu, holds cut/copy/paste).
 #: src/features/emoji/components/stickers/StickerGridItem.tsx
 #: src/features/forum/utils/ForumMessageDescriptors.ts
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
 #: src/features/platform/utils/DesktopLocaleBridge.ts
 #: src/features/user/components/modals/tabs/GiftInventoryTab.tsx
 #: src/features/user/utils/UserMessageDescriptors.ts
@@ -15340,6 +15691,11 @@ msgstr ""
 #. Button or menu action label in the add custom search engine modal. Keep it concise.
 #: src/features/user/components/modals/tabs/chat_settings_tab/AddCustomSearchEngineModal.tsx
 msgid "Edit search engine"
+msgstr ""
+
+#. Title of the soundboard edit modal.
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Edit Sound"
 msgstr ""
 
 #. Action that opens the edit-sticker modal.
@@ -15606,6 +15962,7 @@ msgstr ""
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/emoji/components/emojis/EmojiListItem.tsx
 #: src/features/forum/utils/ForumMessageDescriptors.ts
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
 #: src/features/theme_settings/utils/TokenGroups.ts
 #: src/features/user/components/settings_utils/section_registry/SharedDescriptors.ts
 msgid "Emoji"
@@ -15858,6 +16215,10 @@ msgstr ""
 msgid "Enable mobile push notifications"
 msgstr ""
 
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Enable Navidrome in this community"
+msgstr ""
+
 #. Generic action label / toggle that turns on push or desktop notifications.
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
@@ -16005,6 +16366,11 @@ msgstr ""
 msgid "End grace period now?"
 msgstr ""
 
+#. Button in a poll footer that closes the poll early. Shown to the author and moderators.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "End poll"
+msgstr ""
+
 #. Voice control menu action to stop sharing the screen.
 #: src/features/voice/components/VoiceControlBar.tsx
 msgid "End screen share"
@@ -16033,6 +16399,11 @@ msgstr ""
 #. Pre-join indicator shown beneath the Join button on a voice channel where at least one connected participant (typically an outdated bot) does not support E2EE.
 #: src/features/voice/utils/VoiceMessageDescriptors.ts
 msgid "End-to-end encryption is unavailable because an unsupported participant is in this voice channel."
+msgstr ""
+
+#. Button label while a request to end a poll is in flight.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Ending…"
 msgstr ""
 
 #. Voice stats field label (mobile voice lobby). Shows the voice server endpoint hostname.
@@ -16146,6 +16517,16 @@ msgstr ""
 #. Error text in the add friend form on instances where people sign in with a username and have no tag.
 #: src/features/channel/components/direct_message/AddFriendForm.tsx
 msgid "Enter a valid username."
+msgstr ""
+
+#. Validation error under a numeric poll setting. {min} and {max} are whole numbers.
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Enter a whole number between {min} and {max}."
+msgstr ""
+
+#. Inline error under the soundboard minimum playback volume input when the value is not 0 to 100.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Enter a whole number from 0 to 100."
 msgstr ""
 
 #. Error under the from address field in the setup wizard.
@@ -16270,6 +16651,16 @@ msgstr ""
 
 #: src/features/user/components/modals/EmailChangeModal.tsx
 msgid "Enter the new email you want to use. We'll send a code there next."
+msgstr ""
+
+#. Validation message under the Navidrome password field after the server address was changed.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Enter the password again when you change the server address."
+msgstr ""
+
+#. Shown when a Navidrome connection test was started without a password.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Enter the password to test this connection."
 msgstr ""
 
 #. Helper text in the security key PIN modal. Keep the tone plain and specific.
@@ -17012,6 +17403,11 @@ msgstr ""
 msgid "Failed to load shareable sources."
 msgstr ""
 
+#. Error message in the guild soundboard tab.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Failed to load soundboard sounds"
+msgstr ""
+
 #. Error message in the guild stickers tab.
 #: src/features/guild/components/modals/guild_tabs/GuildStickersTab.tsx
 msgid "Failed to load stickers"
@@ -17272,9 +17668,11 @@ msgid "Favorited"
 msgstr ""
 
 #. Generic section heading / category label for favorites.
+#. Section header for favorited sounds in the voice soundboard popover.
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
 #: src/features/user/components/settings_utils/section_registry/AppearanceSections.ts
+#: src/features/voice/components/SoundboardMenu.tsx
 msgid "Favorites"
 msgstr ""
 
@@ -17299,10 +17697,12 @@ msgstr ""
 msgid "Fetch a URL and inspect the embed payload the chat renderer receives."
 msgstr ""
 
+#. Field label for the chosen soundboard audio file.
 #. Label of the picker in the quick CSS editor window that chooses between quick CSS and a saved theme.
 #. Top-level native menu bar title (File menu).
 #: src/features/platform/utils/DesktopLocaleBridge.ts
 #: src/features/theme_settings/components/QuickCssFiles.tsx
+#: src/features/voice/components/SoundboardSoundModal.tsx
 msgid "File"
 msgstr ""
 
@@ -17500,6 +17900,11 @@ msgstr ""
 #. Label in the channel and chat emoji picker search bar.
 #: src/features/channel/components/emoji_picker/EmojiPickerSearchBar.tsx
 msgid "Find the emoji of your dreams"
+msgstr ""
+
+#. Placeholder in the voice soundboard popover search box.
+#: src/features/voice/components/SoundboardMenu.tsx
+msgid "Find the perfect sound"
 msgstr ""
 
 #. Label in the channel and chat sticker picker search bar.
@@ -18878,6 +19283,16 @@ msgstr ""
 msgid "Gifts ready to send"
 msgstr ""
 
+#. Hint under the Save playlist button when both the name and the songs are still missing.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Give the playlist a name and tick at least one song to save it."
+msgstr ""
+
+#. Hint under the Save playlist button when the playlist has songs but no name yet.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Give the playlist a name to save it."
+msgstr ""
+
 #. Error shown when the user sends a new forum post without a title.
 #: src/features/forum/utils/ForumMessageDescriptors.ts
 msgid "Give the post a title before you send."
@@ -19656,6 +20071,11 @@ msgstr ""
 msgid "Hide user avatars"
 msgstr ""
 
+#. Button in a poll footer that hides the results again so the member can vote without bias.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Hide votes"
+msgstr ""
+
 #. Switch under the Operator Pass badge row in the "Badges" profile settings, with no description under it. When on, other people no longer see the month and year the pass was first bought or received on the badge. Operator Pass is a product name and stays untranslated.
 #: src/features/user/components/modals/tabs/my_profile_tab/ProfileBadgeSettings.tsx
 msgid "Hide when you got your {operatorPassName}"
@@ -19776,14 +20196,26 @@ msgstr ""
 msgid "Host talks and events for a large audience"
 msgstr ""
 
+#. Label of the shortcut recorder in the soundboard hotkey modal.
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/user/components/settings_utils/search_index/KeybindsIndex.ts
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
 msgid "Hotkey"
+msgstr ""
+
+#. Tooltip on the keyboard button of a soundboard sound tile that already has a hotkey. {combo} is the key combination.
+#: src/features/voice/components/SoundboardMenu.tsx
+msgid "Hotkey: {combo}"
 msgstr ""
 
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/user/components/settings_utils/search_index/KeybindsIndex.ts
 msgid "Hotkeys"
+msgstr ""
+
+#. Unit shown after the custom poll duration field.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "hours"
 msgstr ""
 
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
@@ -19873,6 +20305,11 @@ msgstr ""
 #. Setup wizard title for choosing whether people sign in with a username or an email address.
 #: src/features/app/components/setup/SetupIdentitySteps.tsx
 msgid "How will people sign in?"
+msgstr ""
+
+#. Example address shown inside the Navidrome server address field.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "https://music.example.com"
 msgstr ""
 
 #. Accessible label in the language and locale names. Keep it concise.
@@ -20812,6 +21249,13 @@ msgstr ""
 #. Label for the server address in the printed or downloaded recovery kit.
 #: src/features/auth/components/modals/RecoveryKitModal.tsx
 msgid "Instance"
+msgstr ""
+
+#. Small hint beside a community poll limit field showing the ceiling set by the instance. {max} is a number.
+#. Small hint next to a soundboard limit input showing the instance-wide ceiling set by the admin panel.
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Instance limit: {max}"
 msgstr ""
 
 #. Setup wizard branding preview tab that shows how the instance appears in the account switcher and instance list.
@@ -22215,6 +22659,11 @@ msgstr ""
 msgid "Letters (a-z, A-Z), numbers (0-9), and underscores (_) only"
 msgstr ""
 
+#. Section title listing the community music tracks.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Library"
+msgstr ""
+
 #. Error modal body shown when entrance sound library quota is reached.
 #: src/features/user/components/modals/tabs/hooks/useEntranceSound.ts
 msgid "Library full ({max} sounds max). Delete one before adding another."
@@ -22275,6 +22724,10 @@ msgstr ""
 #. Activity log detail row under a created or updated voice channel that now has a maximum number of people who can join it at once. It continues the entry summary, so it has no subject. It is a past tense record of a change the actor in the summary already made, never an instruction to the reader. Do not write it as a command, a button label or in first or second person. {count} is an ICU plural with that maximum.
 #: src/features/guild/utils/guild_tabs/audit_log/AuditLogChannelMessages.ts
 msgid "Limited the channel to {count, plural, one {# user} other {# users}}"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Limits & playback"
 msgstr ""
 
 #. Button in the status bar of the quick CSS editor. Selecting it moves to another line.
@@ -22567,8 +23020,10 @@ msgstr ""
 msgid "Load a font from your assets"
 msgstr ""
 
+#. Button that loads more albums.
 #. Button that loads the next page of archived threads.
 #: src/features/threads/utils/ThreadMessageDescriptors.ts
+#: src/features/voice/components/NavidromeBrowser.tsx
 msgid "Load more"
 msgstr ""
 
@@ -22963,6 +23418,11 @@ msgstr ""
 msgid "Manage roles"
 msgstr ""
 
+#. Accessible label for the settings button in the voice soundboard popover.
+#: src/features/voice/components/SoundboardMenu.tsx
+msgid "Manage soundboard"
+msgstr ""
+
 #. Billing action that opens subscription management or the customer billing portal.
 #: src/features/premium/utils/PremiumMessageDescriptors.ts
 msgid "Manage subscription"
@@ -23243,13 +23703,37 @@ msgstr ""
 msgid "Mature media"
 msgstr ""
 
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Max answer length"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Max answers per poll"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Max duration (hours)"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Max duration (seconds)"
+msgstr ""
+
 #. Label above the max-uses dropdown in the invite link settings.
 #: src/features/invite/components/modals/InviteModal.tsx
 msgid "Max number of uses"
 msgstr ""
 
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Max question length"
+msgstr ""
+
 #: src/features/theme/components/modals/BackgroundImageGalleryModal.tsx
 msgid "Max size: {BACKGROUND_MEDIA_MAX_SIZE_LABEL}."
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Max sounds"
 msgstr ""
 
 #: src/features/user/components/modals/tabs/component_gallery_tab/IndicatorsTab.tsx
@@ -23527,6 +24011,10 @@ msgstr ""
 msgid "Members are visible after you join."
 msgstr ""
 
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Members can't turn their own soundboard volume below this level in this community. 0 means no minimum."
+msgstr ""
+
 #. Option in the send dialog. Only members of one chosen community can claim the gift.
 #: src/features/gift/components/GiftSendModal.tsx
 msgid "Members of a community"
@@ -23545,6 +24033,10 @@ msgstr ""
 #. Helper text under the Allow mentions switch in the role editor. {mentionEveryonePermissionLabel} is the localized name of the Mention Everyone permission and should match its label exactly.
 #: src/features/guild/components/modals/guild_tabs/guild_roles_tab/RoleEditor.tsx
 msgid "Members with the \"{mentionEveryonePermissionLabel}\" permission can always mention roles, regardless of this setting."
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Members with the Send Polls permission can post polls in text channels."
 msgstr ""
 
 #. Description text in the message history threshold content. Preserve {readMessageHistoryPermissionLabel}; it is inserted by code. Keep the tone plain and specific.
@@ -24096,6 +24588,10 @@ msgstr ""
 msgid "Minimize window"
 msgstr ""
 
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Minimum playback volume (%)"
+msgstr ""
+
 #. US state name, shown next to the country name in the mature content gate.
 #: src/features/user/utils/UserGeo.ts
 msgctxt "us-state"
@@ -24573,13 +25069,32 @@ msgid "Multiple people are typing..."
 msgstr ""
 
 #. Category dropdown option in the "Explore" tab in community settings.
+#. Heading of the voice music popover.
+#. Voice control button label that opens the community music popover.
 #: src/features/guild/components/modals/guild_tabs/GuildDiscoveryTab.tsx
+#: src/features/voice/components/MusicMenu.tsx
+#: src/features/voice/components/VoiceControlBar.tsx
+msgid "Music"
+msgstr ""
+
+#. Community settings tab (under Integrations) for connecting a music server such as Navidrome.
+#: src/features/user/components/settings_utils/GuildSettingsConstants.ts
+msgctxt "community-settings-tab"
 msgid "Music"
 msgstr ""
 
 #. Folder icon option in the community-folder settings modal: a music note shape.
 #: src/features/guild/components/modals/GuildFolderSettingsModal.tsx
 msgid "Music note"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Music settings could not be loaded."
+msgstr ""
+
+#. Accessible label of the local music volume slider.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Music volume (only for you)"
 msgstr ""
 
 #. Channel details bottom sheet label or action (channel type, settings, toast, confirmation, or notification option).
@@ -24716,6 +25231,11 @@ msgstr ""
 #: src/features/app/components/layout/UserArea.tsx
 #: src/features/platform/utils/DesktopLocaleBridge.ts
 msgid "Mute microphone"
+msgstr ""
+
+#. Button that mutes music playback for this listener only.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Mute music"
 msgstr ""
 
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
@@ -24941,6 +25461,7 @@ msgstr ""
 #: src/features/expressions/components/modals/meme_form/MemeFormFields.tsx
 #: src/features/expressions/components/modals/sticker_form/StickerFormFields.tsx
 #: src/features/guild/components/modals/guild_tabs/guild_overview_tab/sections/BrandingSection.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
 #: src/features/theme_settings/components/ThemeDetailsModal.tsx
 #: src/features/user/utils/UserMessageDescriptors.ts
 #: src/features/webhook/components/FollowedChannelListItem.tsx
@@ -25028,6 +25549,17 @@ msgstr ""
 #. Unicode emoji category label.
 #: src/features/expressions/utils/UnicodeEmojis.ts
 msgid "Nature"
+msgstr ""
+
+#. Button that opens the browser for the connected Navidrome music server. Navidrome is a product name.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Navidrome"
+msgstr ""
+
+#. Description of a Navidrome playlist music source. {count} is a number.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Navidrome playlist · {count, plural, one {# song} other {# songs}}"
 msgstr ""
 
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
@@ -25132,6 +25664,12 @@ msgstr ""
 #. Short label in the text to speech. Keep it concise.
 #: src/features/user/components/modals/tabs/notifications_tab/TextToSpeech.tsx
 msgid "Never automatically"
+msgstr ""
+
+#: src/features/messaging/components/CreatePollModal.tsx
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Never mind"
 msgstr ""
 
 #. Badge on a forum post card for a post created since the user last opened the forum.
@@ -25268,6 +25806,11 @@ msgstr ""
 msgid "New password"
 msgstr ""
 
+#. Button that starts making a community music playlist from library songs.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "New playlist"
+msgstr ""
+
 #. Button in a forum channel that opens the composer for a new post.
 #: src/features/forum/utils/ForumMessageDescriptors.ts
 msgid "New post"
@@ -25349,6 +25892,11 @@ msgstr ""
 #. Accessible label for the next-attachment navigation button in the media viewer.
 #: src/features/messaging/components/modals/media_modal/shared.ts
 msgid "Next attachment"
+msgstr ""
+
+#. Transport button that skips to the next track.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Next track"
 msgstr ""
 
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
@@ -25802,6 +26350,11 @@ msgstr ""
 msgid "No pinned messages"
 msgstr ""
 
+#. Shown inside the empty playlists group of the music sources list.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "No playlists yet. Make one from the songs in your library."
+msgstr ""
+
 #. Title of the empty state in a forum channel when the search or tag filter finds nothing.
 #: src/features/forum/utils/ForumMessageDescriptors.ts
 msgid "No posts match your search"
@@ -25922,6 +26475,26 @@ msgstr ""
 #: src/features/app/components/dialogs/components/AllSettingsRenderer.tsx
 #: src/features/app/components/dialogs/components/DesktopSettingsView.tsx
 msgid "No settings found"
+msgstr ""
+
+#. Shown in the music popover when the community library is empty.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "No songs yet. Add one to get started."
+msgstr ""
+
+#. Empty-state text in the guild soundboard tab.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "No soundboard slots available"
+msgstr ""
+
+#. Empty state in the voice soundboard popover.
+#: src/features/voice/components/SoundboardMenu.tsx
+msgid "No soundboard sounds yet"
+msgstr ""
+
+#. Empty state in the voice soundboard popover when a search returns nothing.
+#: src/features/voice/components/SoundboardMenu.tsx
+msgid "No sounds match your search"
 msgstr ""
 
 #: src/features/auth/components/pages/oauth_authorize_page/OAuthScopesStep.tsx
@@ -26069,6 +26642,11 @@ msgstr ""
 #. Description of the invite-only registration mode in the setup wizard.
 #: src/features/app/components/setup/SetupPolicySteps.tsx
 msgid "Nobody can sign up on their own. You make invite links in the admin panel and send them to people."
+msgstr ""
+
+#. Empty state of the popout listing who voted for a poll answer.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Nobody has picked this yet."
 msgstr ""
 
 #. Empty-state text in the channel and chat message reactions sheet.
@@ -26310,6 +26888,16 @@ msgstr ""
 #. Notification level option. Suppresses all pushes for the channel or community. Paired with "All messages" and "Only mentions".
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
 msgid "Nothing"
+msgstr ""
+
+#. Shown when a Navidrome search has no results.
+#: src/features/voice/components/NavidromeBrowser.tsx
+msgid "Nothing found"
+msgstr ""
+
+#. Shown in the voice music popover when no track is playing.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Nothing is playing"
 msgstr ""
 
 #: src/features/channel/components/bottomsheets/ChannelSearchBottomSheet.tsx
@@ -26791,6 +27379,11 @@ msgstr ""
 msgid "Only moderators can use this tag"
 msgstr ""
 
+#. Option for who may use Navidrome: members with the Manage Community permission.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Only people who can manage the community"
+msgstr ""
+
 #. Gift claim rule label. When on, people who already have the paid plan cannot claim the gift. premiumProductName is the paid plan name.
 #: src/features/gift/utils/GiftMessageDescriptors.ts
 msgid "Only people without {premiumProductName}"
@@ -26896,6 +27489,10 @@ msgstr ""
 
 #: src/features/channel/components/UserMessage.tsx
 msgid "Only you can see this message. <0>Dismiss</0>"
+msgstr ""
+
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
+msgid "Only you get this hotkey, on this device. It plays the sound for everyone while you're in one of this community's voice channels and Fluxer is the focused window. Single keys pause while you're typing in a text box; combinations with Ctrl, Alt or ⌘ always work."
 msgstr ""
 
 #. Tag next to the author of a forum post on their own messages in that post. Short for original poster, keep it to two or three letters.
@@ -28031,7 +28628,9 @@ msgstr ""
 
 #. Generic form-field label for a password.
 #. Label for the SMTP password field.
+#. Label of the Navidrome password field in the community music settings.
 #: src/features/app/components/setup/SetupEmailSteps.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
 #: src/features/user/components/modals/tabs/account_security_tab/AccountTab.tsx
 msgid "Password"
@@ -28131,7 +28730,11 @@ msgid "Paste the message link."
 msgstr ""
 
 #. Generic media-player control: pause playback.
+#. Pause button label in the soundboard trimmer.
+#. Transport button that pauses playback.
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
+#: src/features/voice/components/MusicMenu.tsx
+#: src/features/voice/components/SoundboardSoundModal.tsx
 msgid "Pause"
 msgstr ""
 
@@ -28168,6 +28771,11 @@ msgstr ""
 #. Label for a streaming privacy settings toggle.
 #: src/features/user/components/modals/tabs/appearance_tab/StreamerModeTab.tsx
 msgid "Pause notifications"
+msgstr ""
+
+#. Accessible label for a soundboard preview pause button.
+#: src/features/voice/components/SoundWaveform.tsx
+msgid "Pause preview"
 msgstr ""
 
 #. Voice screen share menu preference that pauses the local stream preview while the app is unfocused. {productName} is the app name.
@@ -28375,6 +28983,16 @@ msgstr ""
 #. Description of leaving the push relay off in the setup wizard.
 #: src/features/app/components/setup/SetupPolicySteps.tsx
 msgid "People using the Fluxer mobile apps won't get notifications from your instance. You can turn this on later in the admin panel."
+msgstr ""
+
+#. Option for who may use Navidrome: members with the Create Expressions permission.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "People who can create expressions"
+msgstr ""
+
+#. Option for who may use Navidrome: members with the Manage Expressions permission.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "People who can manage expressions"
 msgstr ""
 
 #. Description under the "Anyone in my communities" privacy setup option.
@@ -28830,9 +29448,14 @@ msgstr ""
 msgid "Platform admin"
 msgstr ""
 
+#. Button label to preview a soundboard sound.
+#. Button that plays the ticked music sources in order.
 #. Generic media-player control: start playback.
 #. Play-preview button label in the voice message composer modal.
+#. Transport button that starts or resumes playback.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
+#: src/features/voice/components/MusicMenu.tsx
 #: src/features/voice/components/VoiceMessageComposerModal.tsx
 msgid "Play"
 msgstr ""
@@ -28847,14 +29470,26 @@ msgstr ""
 msgid "Play GIFs in the GIF picker"
 msgstr ""
 
+#. Accessible label for a soundboard preview play button.
+#: src/features/voice/components/SoundWaveform.tsx
+msgid "Play preview"
+msgstr ""
+
 #. Short label in the accessibility tab. Keep it concise.
 #: src/features/user/components/modals/tabs/AccessibilityTab.tsx
 msgid "Play sample"
 msgstr ""
 
 #. Button label in the trimmer modal. Plays the currently selected portion.
+#. Play button label in the soundboard trimmer.
 #: src/features/voice/components/EntranceSoundTrimmerModal.tsx
+#: src/features/voice/components/SoundboardSoundModal.tsx
 msgid "Play selection"
+msgstr ""
+
+#. Permission description in the role/permission editor for the Use Soundboard permission. Covers triggering soundboard sounds in voice; it does not cover adding or managing the sounds themselves.
+#: src/features/permissions/utils/PermissionLabelDescriptors.ts
+msgid "Play sounds from this community’s soundboard while connected to a voice channel."
 msgstr ""
 
 #. Play-button label on the inline video player thumbnail before playback starts.
@@ -28898,6 +29533,16 @@ msgstr ""
 msgid "Playing despite reduced motion."
 msgstr ""
 
+#. Placeholder of the field where a new community music playlist is named.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Playlist name"
+msgstr ""
+
+#. Title of the group of community playlists in the music sources list.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Playlists"
+msgstr ""
+
 #. Body of the error modal shown when an action is rate limited.
 #. Body of the error modal shown when joining a community from Explore is rate limited.
 #. Body of the error modal shown when sharing or sending a theme link is rate limited.
@@ -28930,6 +29575,41 @@ msgstr ""
 #. Short label in the language and locale names. Keep it concise.
 #: src/features/user/utils/LocaleUtils.ts
 msgid "Polish"
+msgstr ""
+
+#. Status shown in a poll footer once voting has closed.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Poll ended"
+msgstr ""
+
+#. Audit log entry label. A moderator closed a poll before its timer ran out.
+#: src/features/app/config/AuditLogConstants.ts
+msgid "Poll ended early"
+msgstr ""
+
+#. Title of the error dialog shown when ending a poll early fails.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Poll not ended"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Poll settings could not be loaded."
+msgstr ""
+
+#. Community settings tab for enabling polls and setting their size and duration limits.
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+#: src/features/user/components/settings_utils/GuildSettingsConstants.ts
+msgid "Polls"
+msgstr ""
+
+#. Notice at the top of the community polls tab when the instance-wide polls toggle is off.
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "Polls are turned off for this instance. Ask an instance admin to enable them."
+msgstr ""
+
+#. Validation error under the custom duration field. {min} and {max} are whole numbers of hours.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Polls can stay open between {min} and {max} hours."
 msgstr ""
 
 #. Button label in a popped-out voice window titlebar that restores the content into the main app window.
@@ -29015,6 +29695,11 @@ msgstr ""
 #. Toast after the forum post link was copied.
 #: src/features/forum/utils/ForumMessageDescriptors.ts
 msgid "Post link copied"
+msgstr ""
+
+#. Submit button of the poll composer.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Post poll"
 msgstr ""
 
 #. Label and placeholder of the title input in the new forum post composer.
@@ -29218,12 +29903,14 @@ msgid "Prevent members from sending messages, reacting, and joining voice for a 
 msgstr ""
 
 #. Accessible label for the tabs that switch between branding previews in the setup wizard.
+#. Section label above the soundboard waveform.
 #. Tooltip and label of the toggle that previews a new forum post.
 #: src/features/app/components/setup/SetupBrandingPreview.tsx
 #: src/features/expressions/components/modals/sticker_form/StickerPreview.tsx
 #: src/features/forum/utils/ForumMessageDescriptors.ts
 #: src/features/guild/components/modals/guild_tabs/guild_overview_tab/fields/GuildInviteSplashSettingsField.tsx
 #: src/features/user/components/modals/tabs/EmbedDebuggerTab.tsx
+#: src/features/voice/components/SoundboardSoundModal.tsx
 msgid "Preview"
 msgstr "lukin lili"
 
@@ -29231,6 +29918,11 @@ msgstr "lukin lili"
 #: src/features/invite/utils/InviteMessageDescriptors.ts
 msgctxt "invite-preview-button"
 msgid "Preview"
+msgstr ""
+
+#. Tooltip on the speaker button that plays a soundboard sound locally without sending it to the call.
+#: src/features/voice/components/SoundboardMenu.tsx
+msgid "Preview (only you hear this)"
 msgstr ""
 
 #. Accessible label for a community card in Explore, which opens a preview of the community. {communityName} is the public community name.
@@ -29340,6 +30032,11 @@ msgstr ""
 #. Message-history-deletion option when banning a member. Deletes the member's messages from the last hour.
 #: src/features/moderation/constants/BanDeleteMessageOptions.ts
 msgid "Previous hour"
+msgstr ""
+
+#. Transport button that goes back a track.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Previous track"
 msgstr ""
 
 #. Settings search entry label. Also used as a search synonym in the settings search bar.
@@ -29862,6 +30559,11 @@ msgstr ""
 msgid "Push-to-talk works outside {productName} only after you bind it in your Hyprland config. Add the line for your Hyprland version and replace KEY with the key you want."
 msgstr ""
 
+#. Label of the poll question field.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Question"
+msgstr ""
+
 #. Section title in Settings > Themes. Quick CSS is custom CSS the user writes to restyle the app.
 #: src/features/user/components/settings_utils/section_registry/ThemesSections.ts
 msgid "Quick CSS"
@@ -29974,6 +30676,11 @@ msgstr ""
 #. Tooltip of the disabled hand button for a stage listener when the moderators do not allow requests to speak.
 #: src/features/voice/utils/StageMessageDescriptors.ts
 msgid "Raising your hand is turned off"
+msgstr ""
+
+#. Description of the music source that plays random songs from the whole Navidrome library.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Random songs from the whole library"
 msgstr ""
 
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
@@ -30496,6 +31203,11 @@ msgstr ""
 msgid "Rejected"
 msgstr ""
 
+#. Field label for a soundboard sound emoji.
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Related Emoji"
+msgstr ""
+
 #. Short label in the markdown tab. Keep it concise.
 #: src/features/user/components/modals/tabs/component_gallery_tab/MarkdownTab.tsx
 msgid "Relative"
@@ -30653,6 +31365,11 @@ msgstr ""
 msgid "Remove all reactions"
 msgstr ""
 
+#. Accessible label of the button that removes one poll answer field.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "Remove answer"
+msgstr ""
+
 #. Button in the sensitive content settings that opens a confirmation to remove the mature content unlock that came from the Fluxer app for iPhone, iPad or Android.
 #: src/features/user/components/modals/tabs/privacy_safety_tab/AgeRangeSection.tsx
 msgid "Remove app unlock"
@@ -30712,7 +31429,9 @@ msgid "Remove from dictionary"
 msgstr ""
 
 #. Action label that unpins the current channel, DM, or attachment from the favorites list.
+#. Tooltip on the star button of a favorited soundboard sound tile.
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
+#: src/features/voice/components/SoundboardMenu.tsx
 msgid "Remove from favorites"
 msgstr ""
 
@@ -30751,6 +31470,10 @@ msgstr ""
 #. Media context menu action that removes a GIF favorite saved by URL.
 #: src/features/ui/action_menu/items/MediaMenuData.tsx
 msgid "Remove from URL-only GIF favorites"
+msgstr ""
+
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
+msgid "Remove hotkey"
 msgstr ""
 
 #: src/features/channel/components/modals/EditGroupModal.tsx
@@ -30861,6 +31584,11 @@ msgstr ""
 #. Danger action in the channel permissions overwrite context menu that removes a member permission override from the channel.
 #: src/features/channel/components/modals/channel_tabs/channel_permissions_tab/OverwriteContextMenu.tsx
 msgid "Remove user"
+msgstr ""
+
+#. Button in a poll footer that withdraws the current member’s vote.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Remove vote"
 msgstr ""
 
 #. Description of the switch that hides the purchase date, under the premium badge row in the "Badges" profile settings. Preserve {premiumProductName}; it is inserted by code. Keep the tone plain and specific.
@@ -31112,6 +31840,11 @@ msgstr ""
 
 #: src/features/app/components/dialogs/components/plutonium/SubscriptionCard.tsx
 msgid "Renews on <0>{renewalDate}.</0>"
+msgstr ""
+
+#. Button that cycles the repeat mode.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Repeat"
 msgstr ""
 
 #. Button or menu action label in the background image gallery modal. Keep it concise.
@@ -31863,6 +32596,10 @@ msgstr ""
 msgid "Restart {productName}?"
 msgstr ""
 
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Restart a sound when it's re-triggered"
+msgstr ""
+
 #. Confirm button that restarts the desktop app.
 #. Short label in the desktop settings tab. Keep it concise.
 #: src/features/theme_settings/components/DesktopWindowSection.tsx
@@ -31902,6 +32639,8 @@ msgid "Resumed invites"
 msgstr ""
 
 #. Button that retries a failed thread search.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
 #: src/features/platform/components/loadable/LoadableComponent.tsx
 msgid "Retry"
@@ -32378,6 +33117,8 @@ msgstr ""
 #: src/features/user/components/modals/NoteEditSheet.tsx
 #: src/features/user/components/modals/tabs/chat_settings_tab/AddCustomSearchEngineModal.tsx
 #: src/features/user/components/modals/tabs/operator_pass_tab/OperatorPassWallSettings.tsx
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
+#: src/features/voice/components/SoundboardSoundModal.tsx
 #: src/features/voice/utils/StageMessageDescriptors.ts
 msgid "Save"
 msgstr ""
@@ -32425,6 +33166,9 @@ msgstr ""
 
 #. Primary button in the privacy setup modal after the user picks a different setting.
 #: src/features/app/components/dialogs/shared/UnsavedChangesBannerContent.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
 #: src/features/user/components/modals/PrivacySetupModal.tsx
 msgid "Save changes"
 msgstr ""
@@ -32441,6 +33185,11 @@ msgstr ""
 #. Primary button label in the icon crop modal.
 #: src/features/expressions/components/modals/AssetCropModal.tsx
 msgid "Save icon"
+msgstr ""
+
+#. Button that saves a new community music playlist.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Save playlist"
 msgstr ""
 
 #. Button or menu action label in the channel and chat memes picker view. Keep it concise.
@@ -32489,6 +33238,11 @@ msgstr ""
 #: src/features/user/components/modals/tabs/component_gallery_tab/ComponentGalleryTabButtonsTab.tsx
 #: src/features/user/components/modals/tabs/operator_pass_tab/OperatorPassWallSettings.tsx
 msgid "Saved."
+msgstr ""
+
+#. Placeholder of the Navidrome password field when a password is already stored.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Saved. Type a new one to replace it."
 msgstr ""
 
 #: src/features/channel/components/embeds/channel_embed/BlueskyEmbed.tsx
@@ -32935,6 +33689,11 @@ msgstr ""
 msgid "Search messages"
 msgstr ""
 
+#. Placeholder of the search box that searches the connected Navidrome music server.
+#: src/features/voice/components/NavidromeBrowser.tsx
+msgid "Search Navidrome"
+msgstr ""
+
 #. Placeholder text in the search input of the Online tab in the DM friends view.
 #: src/features/channel/components/direct_message/DMFriendsView.tsx
 msgid "Search online friends"
@@ -33318,6 +34077,11 @@ msgstr ""
 msgid "Select all"
 msgstr ""
 
+#. Accessible label of the tick box on a music source group header that ticks or clears every source in it.
+#: src/features/voice/components/MusicSourceList.tsx
+msgid "Select all in {group}"
+msgstr ""
+
 #: src/features/auth/components/accounts/AccountSelector.tsx
 msgid "Select an account to continue, or add a different one."
 msgstr ""
@@ -33344,6 +34108,16 @@ msgstr ""
 #. Button or menu action label in the language tab. Keep it concise.
 #: src/features/user/components/modals/tabs/LanguageTab.tsx
 msgid "Select interface language"
+msgstr ""
+
+#. Hint under a poll question when members may pick a single answer.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Select one answer"
+msgstr ""
+
+#. Hint under a poll question when members may pick several answers.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Select one or more answers"
 msgstr ""
 
 #. Shown above the [data-flx] values in the "Reference" tab of the quick CSS editor.
@@ -33678,6 +34452,11 @@ msgstr ""
 msgid "Send one"
 msgstr ""
 
+#. Permission name: allows creating polls in text channels.
+#: src/features/permissions/utils/PermissionLabelDescriptors.ts
+msgid "Send polls"
+msgstr ""
+
 #. Switch in the Operators' wall settings. When on, new profile names and avatars go to the Operators' wall right away.
 #: src/features/user/components/modals/tabs/operator_pass_tab/OperatorPassWallSettings.tsx
 msgid "Send profile changes to the wall"
@@ -33815,6 +34594,11 @@ msgstr ""
 
 #: src/features/connection/components/modals/AddConnectionModal.tsx
 msgid "Serve the token file"
+msgstr ""
+
+#. Label of the field where the address of the community Navidrome music server is entered.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Server address"
 msgstr ""
 
 #. Developer / debug surface — keep terse and technical. Label in the developer Nagbar controls panel for the service incident banner.
@@ -34018,6 +34802,15 @@ msgstr ""
 #. Badge label in entrance sound settings. The current scope has its own explicitly configured sound instead of inheriting one.
 #: src/features/user/components/modals/tabs/components/EntranceSoundSection.tsx
 msgid "Set here"
+msgstr ""
+
+#. Tooltip on the keyboard button of a soundboard sound tile; opens the personal hotkey modal.
+#: src/features/voice/components/SoundboardMenu.tsx
+msgid "Set hotkey"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Set how long soundboard sounds can be, how many this community can hold, and how repeated sounds behave. Requires Manage Community."
 msgstr ""
 
 #. Settings search entry description. One-line summary of what the settings search entry controls.
@@ -35123,6 +35916,11 @@ msgstr ""
 msgid "Show unread indicator on muted channels"
 msgstr ""
 
+#. Button in a poll footer that reveals per-answer results before the member has voted.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Show votes"
+msgstr ""
+
 #. Label in the avatar uploader.
 #: src/features/user/components/modals/tabs/my_profile_tab/AvatarUploader.tsx
 msgid "Show your global profile avatar in this community"
@@ -35181,6 +35979,12 @@ msgstr ""
 #. Where the app icon branding image appears and the recommended format, in the setup wizard. size is a file size such as 10 MB.
 #: src/features/app/components/setup/SetupBrandingAssetField.tsx
 msgid "Shows when someone adds the web app to their home screen and next to the join date on profiles. It also fills in for the logo, symbol and favicon when those are empty. Use a square PNG, at least 512 by 512 pixels and up to {size}."
+msgstr ""
+
+#. Button that plays the ticked music sources in random order.
+#. Toggle that shuffles the music queue.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Shuffle"
 msgstr ""
 
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
@@ -35958,6 +36762,11 @@ msgstr ""
 msgid "Something went wrong. Please try again in a moment."
 msgstr ""
 
+#. Generic error shown in the music popover.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Something went wrong. Please try again."
+msgstr ""
+
 #: src/features/auth/components/pages/VerifyEmailPage.tsx
 msgid "Something went wrong. Reload the page or request a new verification email."
 msgstr ""
@@ -35980,6 +36789,11 @@ msgstr ""
 #: src/features/app/components/layout/GuildLayout.tsx
 #: src/features/app/components/layout/sidebar_nav/GuildListItemTooltip.tsx
 msgid "Something went wrong. We're working on it."
+msgstr ""
+
+#. Accessible label of the slider that seeks within the current song for everyone in the call.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Song position"
 msgstr ""
 
 #. Accessible label for the sort-mode select on the community members page.
@@ -36019,9 +36833,70 @@ msgstr ""
 msgid "Sound for this scope"
 msgstr ""
 
+#. Title of the modal where a member binds a personal keyboard shortcut to a soundboard sound.
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
+msgid "Sound hotkey"
+msgstr ""
+
+#. Field label for a soundboard sound name.
+#. Placeholder for the soundboard sound name field.
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Sound Name"
+msgstr ""
+
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/user/components/settings_utils/section_registry/SharedDescriptors.ts
 msgid "Sound volume"
+msgstr ""
+
+#. Field label for the soundboard sound volume.
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Sound Volume"
+msgstr ""
+
+#. Community settings tab for managing soundboard sounds uploaded to the community.
+#: src/features/user/components/settings_utils/GuildSettingsConstants.ts
+msgctxt "community-settings-tab"
+msgid "Soundboard"
+msgstr ""
+
+#. Voice control button label that opens the guild soundboard popover.
+#: src/features/voice/components/VoiceControlBar.tsx
+msgctxt "voice-control-button"
+msgid "Soundboard"
+msgstr ""
+
+#. Audit log entry label. A soundboard sound was added to the community.
+#: src/features/app/config/AuditLogConstants.ts
+msgid "Soundboard sound created"
+msgstr ""
+
+#. Audit log entry label. A soundboard sound was removed from the community.
+#: src/features/app/config/AuditLogConstants.ts
+msgid "Soundboard sound deleted"
+msgstr ""
+
+#. Audit log entry label. A soundboard sound was renamed or edited.
+#: src/features/app/config/AuditLogConstants.ts
+msgid "Soundboard sound updated"
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Soundboard sounds"
+msgstr ""
+
+#. Body of the error modal shown when an unsupported soundboard file is selected. {maxSize} is a formatted file size.
+#. Body of the unsupported-file error. {maxSize} is a formatted file size.
+#. Error modal body. {maxSize} is a formatted file size.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+#: src/features/voice/components/SoundboardMenu.tsx
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Soundboard sounds must be MP3, OGG, M4A, or WAV audio under {maxSize}."
+msgstr ""
+
+#. Accessible label of the slider in the soundboard menu that sets how loud soundboard sounds play for this member on this device.
+#: src/features/voice/components/SoundboardMenu.tsx
+msgid "Soundboard volume (only you)"
 msgstr ""
 
 #. Section heading / tab label for the notification-sounds area.
@@ -36035,6 +36910,11 @@ msgstr ""
 #: src/features/user/components/settings_utils/section_registry/NotificationsSections.ts
 msgctxt "notifications-settings-section"
 msgid "Sounds"
+msgstr ""
+
+#. Description in the community soundboard upload section. {maxSize} is a formatted file size, {maxSeconds} a number.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "Sounds must be under {maxSize} and at most {maxSeconds} seconds long."
 msgstr ""
 
 #. Screen share resolution token in the stream info pill on the sharing tile, used when the person asked for the original source resolution and the app does not know the source size. Matches the Source option in the stream settings menu.
@@ -36057,6 +36937,11 @@ msgstr ""
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/user/components/settings_utils/search_index/DesktopSettingsIndex.ts
 msgid "Sourcemaps"
+msgstr ""
+
+#. Section title of the music menu listing what music to play from (library, playlists, Navidrome).
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Sources"
 msgstr ""
 
 #. US state name, shown next to the country name in the mature content gate.
@@ -36587,6 +37472,11 @@ msgstr ""
 msgid "Start with computer"
 msgstr ""
 
+#. Permission description in the role/permission editor for the Control Music permission. Covers controlling the shared music player in a voice channel; it does not cover uploading songs or connecting a music server.
+#: src/features/permissions/utils/PermissionLabelDescriptors.ts
+msgid "Start, pause, skip and stop the shared music in a voice channel. Everyone in the call hears it; each listener sets their own volume."
+msgstr ""
+
 #. Fragment of the thread created system message. Appears after the author name.
 #: src/features/threads/utils/ThreadMessageDescriptors.ts
 msgid "started a thread"
@@ -36876,6 +37766,8 @@ msgid "Still working on it…"
 msgstr ""
 
 #. Stop-recording button label in the desktop voice message composer.
+#. Transport button that stops music for everyone.
+#: src/features/voice/components/MusicMenu.tsx
 #: src/features/voice/components/VoiceMessageComposerModal.tsx
 msgid "Stop"
 msgstr ""
@@ -37849,6 +38741,11 @@ msgstr ""
 msgid "Terms of service"
 msgstr ""
 
+#. Button that checks the Navidrome address and login without saving them.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Test connection"
+msgstr ""
+
 #. Settings search entry description for the developer embed debugger.
 #: src/features/user/components/settings_utils/search_index/EmbedDebuggerIndex.ts
 msgid "Test URL unfurls and rendered embeds"
@@ -38008,6 +38905,11 @@ msgstr ""
 msgid "That account can't receive a pass right now, for example because it's being deleted or can't have an Operator Pass."
 msgstr ""
 
+#. Shown when the Navidrome address points somewhere the instance does not allow, such as a private network address.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "That address is not allowed. The server must be reachable on the public internet, unless the instance admin has allowed this host."
+msgstr ""
+
 #. Error in the browser when a code typed from the app is not found. instanceHost is the server the browser checked, such as api.fluxer.app. productName is the app name, such as Fluxer.
 #: src/features/auth/flow/auth_login_core/useDesktopHandoffFlow.ts
 msgid "That code is not valid on {instanceHost}. Check the code in the {productName} app and try again."
@@ -38036,6 +38938,11 @@ msgstr ""
 msgid "That doesn't look like an instance address. Try a domain such as {exampleInstanceDomain} or an IP address such as 192.168.1.20."
 msgstr ""
 
+#. Error when a song file exceeds the upload size limit.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "That file is too large. The limit is {maxSize}."
+msgstr ""
+
 #. Body of the accept-friend-request error modal when the request no longer exists.
 #: src/features/relationship/components/alerts/RelationshipErrorModalUtils.tsx
 msgid "That friend request is no longer available. Refresh and try again."
@@ -38049,6 +38956,11 @@ msgstr ""
 #. Generic image upload error shown when the selected file cannot be decoded or accepted.
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
 msgid "That image is invalid. Try another one."
+msgstr ""
+
+#. Shown when the Navidrome address entered is not a valid http or https address.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "That is not a valid address. Use something like https://music.example.com."
 msgstr ""
 
 #. Label in the message delete failed modal. Keep the tone plain and specific.
@@ -38397,6 +39309,16 @@ msgstr ""
 msgid "The passwords don't match."
 msgstr ""
 
+#. Error shown when ending a poll early fails.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "The poll could not be ended."
+msgstr ""
+
+#. Error shown at the bottom of the poll composer when the request fails.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "The poll could not be posted. Try again."
+msgstr ""
+
 #. Notice in the Operator Pass checkout dialog when the price changed before payment, for example because checkout now uses another currency. {price} is a price with currency.
 #: src/features/premium/components/modals/OperatorPassCheckoutModal.tsx
 msgid "The price is now {price}."
@@ -38438,6 +39360,11 @@ msgstr ""
 msgid "The seller is Fluxer Platform AB (reg. no. 559537-3993), a Swedish company with its registered seat in Haninge. Write to us at {OPERATOR_PASS_SELLER_ADDRESS}, call {OPERATOR_PASS_SELLER_PHONE} or email {SUPPORT_EMAIL}."
 msgstr "jan esun li kulupu Fluxer Platform AB (nanpa 559537-3993). kulupu ni li tan ma Swensa li jo e tomo lawa lon ma Haninge. o sitelen tawa mi lon {OPERATOR_PASS_SELLER_ADDRESS}, o toki tawa mi kepeken nanpa {OPERATOR_PASS_SELLER_PHONE}, anu o pana e lipu kon tawa {SUPPORT_EMAIL}."
 
+#. Shown when Navidrome rejected the username or password in a connection test.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "The server answered, but the username or password was refused."
+msgstr ""
+
 #. Setup wizard body explaining what the setup token is for.
 #: src/features/app/components/setup/SetupTokenStep.tsx
 msgid "The setup token shows that you're the person who installed this instance."
@@ -38471,6 +39398,16 @@ msgstr ""
 #. Where the favicon appears and the recommended format, in the setup wizard. size is a file size such as 10 MB.
 #: src/features/app/components/setup/SetupBrandingAssetField.tsx
 msgid "The small image in the browser tab. Use a square PNG, at least 64 by 64 pixels and up to {size}."
+msgstr ""
+
+#. Activity log detail line under a deleted soundboard sound, shown only when someone other than the person who deleted it had uploaded it. {user} is the user who uploaded the sound, shown as a clickable user chip.
+#: src/features/guild/utils/guild_tabs/audit_log/AuditLogSoundboardMessages.ts
+msgid "The sound was uploaded by {user}"
+msgstr ""
+
+#. Notice at the top of the community soundboard tab when the instance-wide soundboard toggle is off.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "The soundboard is turned off for this instance. Existing sounds are shown for cleanup only."
 msgstr ""
 
 #. Plain text of the system message posted when a stage ends on its own. {topic} is the stage topic.
@@ -39042,6 +39979,11 @@ msgstr ""
 msgid "This comment is never closed. Add \"*/\" at its end."
 msgstr ""
 
+#. Inline error under the max-sounds input when the value is below the number of sounds already uploaded.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "This community already has {installed} sounds. Delete some before setting a lower limit."
+msgstr ""
+
 #: src/features/guild/components/modals/guild_tabs/GuildInvitesTab.tsx
 msgid "This community doesn't have any invite links yet. Go to a channel and create an invite to invite people."
 msgstr ""
@@ -39110,6 +40052,11 @@ msgstr ""
 #: src/features/channel/components/CrosspostCommunityCard.tsx
 #: src/features/discovery/commands/DiscoveryJoinCommands.tsx
 msgid "This community is no longer available"
+msgstr ""
+
+#. Description under the multiple-answers toggle when the community has disabled it.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "This community only allows single-answer polls."
 msgstr ""
 
 #. Description text in the user profile shared popout.
@@ -39359,6 +40306,11 @@ msgstr ""
 #. Explanation shown in place of the single sign-on description when the instance offers no SSO provider.
 #: src/features/auth/flow/AuthSsoPanel.tsx
 msgid "This instance has not finished setting up single sign-on. Ask an administrator to enable it."
+msgstr ""
+
+#. Inline error under a soundboard limit input when the entered value exceeds the instance-wide ceiling.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "This instance limits this to {max}. Ask an instance admin to raise it."
 msgstr ""
 
 #. Description of the account settings row for single sign-on when the instance requires it. providerName is the provider name typed by the admin.
@@ -40100,6 +41052,21 @@ msgstr ""
 msgid "Thumbnail preview"
 msgstr ""
 
+#. Hint under the Save playlist button when the playlist has a name but no songs yet.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Tick at least one song to save it."
+msgstr ""
+
+#. Hint shown under the music sources when none is ticked.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Tick one or more sources, then press Play or Shuffle."
+msgstr ""
+
+#. Hint shown above the song list while making a new community music playlist.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Tick the songs to put in the playlist, in the order you want them."
+msgstr ""
+
 #. Form field label for a time value.
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
 #: src/features/ui/components/form/DateTimePickerField.tsx
@@ -40581,6 +41548,11 @@ msgstr ""
 #. Error displayed when the encoded trimmed audio exceeds the entrance sound size cap.
 #: src/features/voice/components/EntranceSoundTrimmerModal.tsx
 msgid "Trimmed clip is over the {limit} size limit. Try a shorter selection."
+msgstr ""
+
+#. Error when a trimmed soundboard clip encodes larger than the size cap.
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Trimmed selection is {size} — over the {limit} limit. Pick a shorter selection."
 msgstr ""
 
 #. Native Help submenu title that groups recovery actions like reload and reset.
@@ -41670,6 +42642,11 @@ msgstr ""
 msgid "Unmute microphone"
 msgstr ""
 
+#. Button that unmutes music playback.
+#: src/features/voice/components/MusicMenu.tsx
+msgid "Unmute music"
+msgstr ""
+
 #. Button for a stage listener that turns the stage sound back on for them.
 #: src/features/voice/utils/StageMessageDescriptors.ts
 msgid "Unmute stage"
@@ -41868,6 +42845,15 @@ msgstr ""
 #. Shown in the status bar of the quick CSS editor while a saved theme has changes that are not saved yet.
 #: src/features/theme_settings/components/QuickCssFiles.tsx
 msgid "Unsaved changes"
+msgstr ""
+
+#. Error modal title.
+#. Title of the error modal shown when an unsupported soundboard file type is selected.
+#. Title of the error shown when a chosen soundboard file is the wrong type or too large.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+#: src/features/voice/components/SoundboardMenu.tsx
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Unsupported audio file"
 msgstr ""
 
 #. Error modal body shown when an entrance sound upload has an unsupported audio format.
@@ -42083,6 +43069,7 @@ msgstr ""
 
 #. Button or menu action label in the background image gallery modal. Keep it concise.
 #: src/features/theme/components/modals/BackgroundImageGalleryModal.tsx
+#: src/features/voice/components/SoundboardSoundModal.tsx
 msgid "Upload"
 msgstr ""
 
@@ -42105,6 +43092,11 @@ msgstr ""
 #: src/features/expressions/components/modals/AssetSourceModal.tsx
 #: src/features/input/state/input_keybind/shared.ts
 msgid "Upload a file"
+msgstr ""
+
+#. Title of the soundboard upload modal.
+#: src/features/voice/components/SoundboardSoundModal.tsx
+msgid "Upload a Sound"
 msgstr ""
 
 #. Helper text under the role icon label in the community role editor.
@@ -42204,6 +43196,7 @@ msgid "Upload role icon"
 msgstr ""
 
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
 #: src/features/user/components/settings_utils/section_registry/NotificationsSections.ts
 msgid "Upload sound"
 msgstr ""
@@ -42241,6 +43234,7 @@ msgstr ""
 
 #. Column header showing who uploaded a custom emoji.
 #: src/features/emoji/components/emojis/EmojiListItem.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
 msgid "Uploaded by"
 msgstr ""
 
@@ -42375,6 +43369,10 @@ msgstr ""
 #. Quiet text button that goes back to the email field of the sign-in screen.
 #: src/features/auth/AuthMessageDescriptors.ts
 msgid "Use a different email"
+msgstr ""
+
+#: src/features/voice/components/SoundboardHotkeyModal.tsx
+msgid "Use a key or key combination. Plain left/right click and gamepad buttons can't be hotkeys."
 msgstr ""
 
 #. Action label on the sign-in screen that starts sign-in with a passkey or security key registered on the old web address. host is that address, for example web.fluxer.app.
@@ -42565,6 +43563,11 @@ msgstr ""
 #. Primary action button in the trimmer modal: accept the current selection and upload it.
 #: src/features/voice/components/EntranceSoundTrimmerModal.tsx
 msgid "Use selection"
+msgstr ""
+
+#. Permission name: allows playing soundboard sounds in voice channels.
+#: src/features/permissions/utils/PermissionLabelDescriptors.ts
+msgid "Use soundboard"
 msgstr ""
 
 #. Permission description in the channel-scoped permissions editor for the Use External Stickers permission. "Other communities" means stickers uploaded in a different Fluxer community.
@@ -42800,8 +43803,10 @@ msgstr ""
 
 #. Generic form-field label for a username.
 #. Label for the SMTP username field.
+#. Label of the Navidrome username field in the community music settings.
 #. Settings search entry label. Also used as a search synonym in the settings search bar.
 #: src/features/app/components/setup/SetupEmailSteps.tsx
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
 #: src/features/i18n/utils/CommonMessageDescriptors.ts
 #: src/features/user/components/modals/FluxerTagChangeModal.tsx
 #: src/features/user/components/modals/tabs/my_profile_tab/MyProfileTabUsernameSection.tsx
@@ -43765,6 +44770,21 @@ msgctxt "keyboard-key-name"
 msgid "Volume up"
 msgstr ""
 
+#. Title of the error dialog shown when voting on a poll fails.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Vote not saved"
+msgstr ""
+
+#. Heading of the popout listing who voted for a poll answer. {answer} is the answer text.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Voted for {answer}"
+msgstr ""
+
+#. Hint under a poll question when the author disabled changing votes.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Votes are final"
+msgstr ""
+
 #. Description text in the message delete too quick modal. Keep the tone plain and specific.
 #: src/features/messaging/commands/MessageCommands.tsx
 msgid "Wait a moment before deleting more messages."
@@ -44435,6 +45455,11 @@ msgstr ""
 msgid "What comes with the pass is described in the <0>{OPERATOR_PASS_NAME} terms</0>."
 msgstr ""
 
+#. Placeholder of the poll question field.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "What do you want to ask?"
+msgstr ""
+
 #. Heading on the account restriction screen above what the team did and what it means.
 #: src/features/auth/flow/AccountRestrictionScreen.tsx
 msgid "What happened"
@@ -44507,6 +45532,15 @@ msgstr ""
 msgid "When launched at login, start in the system tray instead of opening the window"
 msgstr ""
 
+#. Description under the Allow changing votes toggle in the poll composer.
+#: src/features/messaging/components/CreatePollModal.tsx
+msgid "When off, a vote is final once cast."
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildPollsTab.tsx
+msgid "When off, every poll posted here is single-choice."
+msgstr ""
+
 #. Description for the GIF picker animation toggle in the animation tab on desktop.
 #: src/features/user/components/modals/tabs/accessibility_tab/AnimationTab.tsx
 msgid "When off, GIFs in the picker show a still frame until you hover over them."
@@ -44535,6 +45569,10 @@ msgstr ""
 #. Explanation of screen-share preview uploads in a one-to-one DM call. productName is the app name; JPEG is an image format name.
 #: src/features/voice/components/modals/ScreenSharePickerModal.tsx
 msgid "When previews are enabled, {productName} uploads occasional JPEG frames from your screen share so the other person in this DM can see a thumbnail before they watch."
+msgstr ""
+
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "When someone plays the same sound again while it's still playing, stop it and start it over instead of layering another copy. Different sounds still overlap."
 msgstr ""
 
 #. Legend for streaming privacy behavior settings.
@@ -44651,6 +45689,11 @@ msgstr ""
 #. Privacy > Profile privacy: section title.
 #: src/features/user/components/modals/tabs/privacy_safety_tab/ProfilePrivacyTab.tsx
 msgid "Who can see your full profile"
+msgstr ""
+
+#. Label of the setting that picks who may browse, add and play songs from the Navidrome server in this community.
+#: src/features/guild/components/modals/guild_tabs/GuildMusicTab.tsx
+msgid "Who can use Navidrome"
 msgstr ""
 
 #. Settings search synonym. Used to match this term when the user types it in the settings search bar.
@@ -45285,6 +46328,11 @@ msgstr ""
 #. Label in the my profile tab. Keep the tone plain and specific.
 #: src/features/user/components/modals/tabs/MyProfileTab.tsx
 msgid "You can't change your nickname here"
+msgstr ""
+
+#. Hint on the disabled Create poll entry of the textarea plus menu when the member lacks the Send Polls permission.
+#: src/features/channel/components/textarea/TextareaPlusMenu.tsx
+msgid "You can't create polls in this channel."
 msgstr ""
 
 #. Title of the error modal shown when the user lacks permission to delete a channel or category.
@@ -46080,6 +47128,11 @@ msgstr ""
 msgid "You've got CSS!"
 msgstr ""
 
+#. Soundboard upload limit message in community soundboard settings.
+#: src/features/guild/components/modals/guild_tabs/GuildSoundboardTab.tsx
+msgid "You've reached the maximum number of soundboard sounds. Delete an existing sound to make room."
+msgstr ""
+
 #: src/features/auth/flow/GiftHeader.tsx
 msgid "You've received a gift"
 msgstr ""
@@ -46819,6 +47872,11 @@ msgstr ""
 #. Line in the dialog where a Visionary turns on the Operator Pass that comes with Visionary, shown when the account is not in {labsName}, the community name. Operator is a role name and #operators a channel name, keep both as is.
 #: src/features/premium/components/operator_pass/OperatorPassVisionaryModal.tsx
 msgid "Your Visionary gives you #operators in {labsName} once you join with this account. After you turn on your Operator Pass, joining also gives you the Operator role."
+msgstr ""
+
+#. Error shown when voting on a poll fails.
+#: src/features/channel/components/MessagePoll.tsx
+msgid "Your vote could not be saved. Try again."
 msgstr ""
 
 #. Label for the YouTube Data API key field. YouTube Data API is a product name.
