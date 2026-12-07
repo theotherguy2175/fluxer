@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as LinkChannelCommands from '@app/features/channel/commands/LinkChannelCommands';
+import {ChannelIcon} from '@app/features/channel/components/ChannelIcon';
 import {PreloadableUserPopout} from '@app/features/channel/components/PreloadableUserPopout';
 import type {Channel} from '@app/features/channel/models/Channel';
 import Channels from '@app/features/channel/state/Channels';
-import * as ChannelUtils from '@app/features/channel/utils/ChannelUtils';
 import Guilds from '@app/features/guild/state/Guilds';
 import {isKeyboardActivationKey} from '@app/features/input/utils/KeyboardUtils';
 import {MentionLabel} from '@app/features/messaging/components/markdown/renderers/MentionLabel';
@@ -16,13 +16,21 @@ import SelectedGuild from '@app/features/navigation/state/SelectedGuild';
 import markupStyles from '@app/features/theme/styles/Markup.module.css';
 import mentionRendererStyles from '@app/features/theme/styles/MentionRenderer.module.css';
 import * as ColorUtils from '@app/features/theme/utils/ColorUtils';
+import {
+	openThreadFromEvent,
+	preventShiftSelection,
+	type ThreadOpenEvent,
+} from '@app/features/threads/commands/ThreadNavigation';
+import {ThreadContextMenu} from '@app/features/threads/components/ThreadContextMenu';
+import ChannelThreads from '@app/features/threads/state/ChannelThreads';
+import ThreadGuilds from '@app/features/threads/state/ThreadGuilds';
 import {ChannelContextMenu} from '@app/features/ui/action_menu/ChannelContextMenu';
 import * as ContextMenuCommands from '@app/features/ui/commands/ContextMenuCommands';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import {useContextMenuTrigger} from '@app/features/ui/hooks/useContextMenuTrigger';
 import Users from '@app/features/user/state/Users';
 import * as NicknameUtils from '@app/features/user/utils/NicknameUtils';
-import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
+import {ChannelTypes, isGuildVoiceLikeChannelType} from '@fluxer/constants/src/ChannelConstants';
 import {msg} from '@lingui/core/macro';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
@@ -42,6 +50,12 @@ const CHANNEL_LINK_DESCRIPTOR = msg({
 });
 const UNKNOWN_MENTION_DESCRIPTOR = msg({message: 'unknown-mention'});
 
+function isMentionableThreadFeatureChannel(channel: Channel): boolean {
+	if (!ThreadGuilds.isActive(channel.guildId)) return false;
+	if (channel.isThread()) return ChannelThreads.getThread(channel.id) != null;
+	return channel.isThreadOnly();
+}
+
 interface InteractiveChannelMentionProps {
 	channel: Channel;
 	roleDescription: string;
@@ -49,13 +63,17 @@ interface InteractiveChannelMentionProps {
 
 function InteractiveChannelMention({channel, roleDescription}: InteractiveChannelMentionProps): React.ReactElement {
 	const {isOpen, withTracking} = useContextMenuTrigger();
-	const activate = () => {
+	const activate = (event: ThreadOpenEvent) => {
 		if (LinkChannelCommands.openLinkChannel(channel)) {
 			return;
 		}
 		const guildId = channel.guildId;
 		if (guildId == null) {
 			throw new Error('Interactive channel mentions must belong to a guild');
+		}
+		if (channel.isThread()) {
+			openThreadFromEvent(channel, event);
+			return;
 		}
 		NavigationCommands.selectChannel(guildId, channel.id);
 	};
@@ -68,35 +86,47 @@ function InteractiveChannelMention({channel, roleDescription}: InteractiveChanne
 				aria-haspopup="menu"
 				aria-expanded={isOpen}
 				aria-roledescription={roleDescription}
+				onMouseDown={channel.isThread() ? preventShiftSelection : undefined}
 				onClick={(event) => {
 					event.stopPropagation();
-					activate();
+					activate(event);
 				}}
 				onKeyDown={(event) => {
 					if (!isKeyboardActivationKey(event.key)) return;
 					event.preventDefault();
 					event.stopPropagation();
-					activate();
+					activate(event);
 				}}
 				onContextMenu={(event) => {
 					event.preventDefault();
 					event.stopPropagation();
 					ContextMenuCommands.openFromEvent(
 						event,
-						({onClose}) => (
-							<ChannelContextMenu
-								channel={channel}
-								onClose={onClose}
-								data-flx="messaging.markdown.renderers.mention-renderer.channel-context-menu"
-							/>
-						),
+						({onClose}) =>
+							channel.isThread() ? (
+								<ThreadContextMenu
+									thread={channel}
+									onClose={onClose}
+									data-flx="messaging.markdown.renderers.mention-renderer.thread-context-menu"
+								/>
+							) : (
+								<ChannelContextMenu
+									channel={channel}
+									onClose={onClose}
+									data-flx="messaging.markdown.renderers.mention-renderer.channel-context-menu"
+								/>
+							),
 						withTracking(),
 					);
 				}}
 				data-flx="messaging.markdown.renderers.mention-renderer.button.stop-propagation--2"
 			>
 				<MentionLabel
-					icon={ChannelUtils.getIcon(channel, {className: mentionRendererStyles.channelIcon})}
+					icon=<ChannelIcon
+						channel={channel}
+						className={mentionRendererStyles.channelIcon}
+						data-flx="messaging.markdown.renderers.mention-renderer.interactive-channel-mention.channel-icon"
+					/>
 					data-flx="messaging.markdown.renderers.mention-renderer.interactive-channel-mention.mention-label"
 				>
 					{channel.name}
@@ -221,7 +251,11 @@ export const MentionRenderer = observer(function MentionRenderer({
 					data-flx="messaging.markdown.renderers.mention-renderer.span--5"
 				>
 					<MentionLabel
-						icon={ChannelUtils.getIcon({type: ChannelTypes.GUILD_TEXT}, {className: mentionRendererStyles.channelIcon})}
+						icon=<ChannelIcon
+							channel={{type: ChannelTypes.GUILD_TEXT}}
+							className={mentionRendererStyles.channelIcon}
+							data-flx="messaging.markdown.renderers.mention-renderer.channel-icon"
+						/>
 						data-flx="messaging.markdown.renderers.mention-renderer.mention-label--6"
 					>
 						{i18n._(UNKNOWN_CHANNEL_DESCRIPTOR)}
@@ -238,7 +272,11 @@ export const MentionRenderer = observer(function MentionRenderer({
 							data-flx="messaging.markdown.renderers.mention-renderer.span--6"
 						>
 							<MentionLabel
-								icon={ChannelUtils.getIcon(fallbackMention, {className: mentionRendererStyles.channelIcon})}
+								icon=<ChannelIcon
+									channel={fallbackMention}
+									className={mentionRendererStyles.channelIcon}
+									data-flx="messaging.markdown.renderers.mention-renderer.channel-icon--2"
+								/>
 								data-flx="messaging.markdown.renderers.mention-renderer.mention-label--7"
 							>
 								{fallbackMention.name}
@@ -258,8 +296,9 @@ export const MentionRenderer = observer(function MentionRenderer({
 			if (
 				channel.type !== ChannelTypes.GUILD_TEXT &&
 				channel.type !== ChannelTypes.GUILD_ANNOUNCEMENT &&
-				channel.type !== ChannelTypes.GUILD_VOICE &&
-				channel.type !== ChannelTypes.GUILD_LINK
+				!isGuildVoiceLikeChannelType(channel.type) &&
+				channel.type !== ChannelTypes.GUILD_LINK &&
+				!isMentionableThreadFeatureChannel(channel)
 			) {
 				return unknownMention;
 			}
@@ -271,7 +310,11 @@ export const MentionRenderer = observer(function MentionRenderer({
 						data-flx="messaging.markdown.renderers.mention-renderer.span--8"
 					>
 						<MentionLabel
-							icon={ChannelUtils.getIcon(channel, {className: mentionRendererStyles.channelIcon})}
+							icon=<ChannelIcon
+								channel={channel}
+								className={mentionRendererStyles.channelIcon}
+								data-flx="messaging.markdown.renderers.mention-renderer.channel-icon--3"
+							/>
 							data-flx="messaging.markdown.renderers.mention-renderer.mention-label--8"
 						>
 							{channel.name}

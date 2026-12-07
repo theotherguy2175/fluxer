@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {getGuildVoiceCallExpansionKey} from '@app/features/voice/state/CompactVoiceCallHeight';
-import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
+import {isGuildVoiceLikeChannelType} from '@fluxer/constants/src/ChannelConstants';
 
 interface TextChatVisibleForAutoAckOptions {
 	channelId: string;
@@ -10,11 +10,11 @@ interface TextChatVisibleForAutoAckOptions {
 	activeVoiceCallFullscreenScopeKey: string | null;
 }
 
-export function getDirectCallFullscreenScopeKey(channelId: string): string {
+function getDirectCallFullscreenScopeKey(channelId: string): string {
 	return `dm-call:${channelId}`;
 }
 
-export function isVoiceCallFullscreenScopeForChannel(channelId: string, scopeKey: string | null): boolean {
+function isVoiceCallFullscreenScopeForChannel(channelId: string, scopeKey: string | null): boolean {
 	return (
 		scopeKey === getGuildVoiceCallExpansionKey(channelId) || scopeKey === getDirectCallFullscreenScopeKey(channelId)
 	);
@@ -29,7 +29,7 @@ export function isTextChatVisibleForAutoAck({
 	if (isVoiceCallFullscreenScopeForChannel(channelId, activeVoiceCallFullscreenScopeKey)) {
 		return false;
 	}
-	if (channelType === ChannelTypes.GUILD_VOICE) {
+	if (channelType != null && isGuildVoiceLikeChannelType(channelType)) {
 		return !isGuildVoiceCallExpanded;
 	}
 	return true;

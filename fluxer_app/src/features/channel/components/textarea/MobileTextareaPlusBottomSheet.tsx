@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import * as PremiumModalCommands from '@app/features/premium/commands/PremiumModalCommands';
+import {openChatGift} from '@app/features/gift/commands/ChatGiftEntry';
 import {useCanSendGift} from '@app/features/premium/hooks/useCanSendGift';
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import {MenuBottomSheet, type MenuGroupType} from '@app/features/ui/menu_bottom_sheet/MenuBottomSheet';
@@ -24,6 +24,7 @@ const SEND_GIFT_DESCRIPTOR = msg({
 });
 
 interface MobileTextareaPlusBottomSheetProps {
+	giftChannelId?: string;
 	isOpen: boolean;
 	onClose: () => void;
 	onUploadFile: () => void;
@@ -32,7 +33,14 @@ interface MobileTextareaPlusBottomSheetProps {
 }
 
 export const MobileTextareaPlusBottomSheet = observer(
-	({isOpen, onClose, onUploadFile, textareaValue, onUploadAsFile}: MobileTextareaPlusBottomSheetProps) => {
+	({
+		giftChannelId,
+		isOpen,
+		onClose,
+		onUploadFile,
+		textareaValue,
+		onUploadAsFile,
+	}: MobileTextareaPlusBottomSheetProps) => {
 		const {i18n} = useLingui();
 		const canSendGift = useCanSendGift(isOpen);
 		const groups: Array<MenuGroupType> = useMemo(() => {
@@ -69,7 +77,7 @@ export const MobileTextareaPlusBottomSheet = observer(
 					icon: <GiftIcon data-flx="channel.textarea.mobile-textarea-plus-bottom-sheet.groups.gift-icon" />,
 					label: i18n._(SEND_GIFT_DESCRIPTOR),
 					onClick: () => {
-						ModalCommands.runAfterBottomSheetClose(onClose, () => PremiumModalCommands.open(true));
+						ModalCommands.runAfterBottomSheetClose(onClose, () => void openChatGift(giftChannelId));
 					},
 				});
 			}

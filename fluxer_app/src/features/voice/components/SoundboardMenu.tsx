@@ -288,6 +288,7 @@ export const SoundboardMenu: React.FC<SoundboardMenuProps> = observer(({guildId,
 	);
 	const [maxDurationMs, setMaxDurationMs] = useState<number>(SOUNDBOARD_DEFAULT_MAX_DURATION_MS);
 	const [restartOnRepeat, setRestartOnRepeat] = useState(false);
+	const [minVolumePercent, setMinVolumePercent] = useState(0);
 	const [query, setQuery] = useState('');
 	const [favoriteIds, setFavoriteIds] = useState<Array<string>>(() => readFavorites(guildId));
 	const [playFlashes, setPlayFlashes] = useState<Record<string, number>>({});
@@ -301,6 +302,7 @@ export const SoundboardMenu: React.FC<SoundboardMenuProps> = observer(({guildId,
 				setSounds(library.sounds);
 				setMaxDurationMs(library.maxDurationMs);
 				setRestartOnRepeat(library.restartOnRepeat);
+				setMinVolumePercent(library.minVolumePercent);
 				// Only against the server's list — the local cache can be empty before it arrives.
 				SoundboardHotkeys.prune(guildId, new Set(library.sounds.map((s) => s.id)));
 			})
@@ -355,9 +357,10 @@ export const SoundboardMenu: React.FC<SoundboardMenuProps> = observer(({guildId,
 				url: sound.url,
 				volume: sound.volume,
 				restartOnRepeat,
+				minVolumePercent,
 			});
 		},
-		[restartOnRepeat],
+		[restartOnRepeat, minVolumePercent],
 	);
 
 	const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
@@ -444,10 +447,10 @@ export const SoundboardMenu: React.FC<SoundboardMenuProps> = observer(({guildId,
 			<div className={styles.volumeRow} data-flx="voice.soundboard-menu.volume-row">
 				<SpeakerHighIcon size={16} data-flx="voice.soundboard-menu.volume-icon" />
 				<Slider
-					value={soundboardVolume}
-					defaultValue={soundboardVolume}
+					value={Math.max(soundboardVolume, minVolumePercent)}
+					defaultValue={Math.max(soundboardVolume, minVolumePercent)}
 					factoryDefaultValue={100}
-					minValue={0}
+					minValue={minVolumePercent}
 					maxValue={200}
 					step={1}
 					ariaLabel={i18n._(MY_VOLUME_DESCRIPTOR)}

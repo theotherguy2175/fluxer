@@ -35,7 +35,7 @@ interface MemberListIncomingOperation {
 	items?: ReadonlyArray<MemberListItem>;
 }
 
-interface GuildMemberListUpdatePayload {
+export interface GuildMemberListUpdatePayload {
 	guild_id: string;
 	id: string;
 	channel_id?: string;
@@ -43,6 +43,11 @@ interface GuildMemberListUpdatePayload {
 	online_count: number;
 	groups: ReadonlyArray<MemberListGroup>;
 	ops: ReadonlyArray<MemberListIncomingOperation>;
+	ranges?: unknown;
+	version?: unknown;
+	base?: unknown;
+	steps?: unknown;
+	digest?: unknown;
 }
 
 function isValidRange(range: [number, number] | undefined): range is [number, number] {
@@ -71,6 +76,25 @@ export function handleGuildMemberListUpdate(data: GuildMemberListUpdatePayload, 
 		ops,
 	} = data;
 	if (!guildId || !listId || !Array.isArray(ops)) {
+		return;
+	}
+	if (data.version !== undefined && data.version !== null) {
+		MemberSidebar.handleOrderedListUpdate({
+			guildId,
+			listId,
+			channelId,
+			memberCount,
+			onlineCount,
+			frame: {
+				ranges: data.ranges,
+				version: data.version,
+				base: data.base,
+				steps: data.steps,
+				digest: data.digest,
+				groups,
+				ops,
+			},
+		});
 		return;
 	}
 	const validOps: Array<MemberListSyncOperation> = [];

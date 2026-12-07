@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from 'node:crypto';
-import {resolveEntranceSoundDurationMs} from '@app/api/user/entrance_sound/EntranceSoundDurationProbe';
 import {AuditLogActionType} from '@fluxer/constants/src/AuditLogActionType';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
 import {
@@ -43,7 +42,6 @@ import {resolveLimitSafe} from '../../limits/LimitConfigUtils';
 import {createLimitMatchContext} from '../../limits/LimitMatchContextBuilder';
 import type {RequestCache} from '../../middleware/RequestCacheMiddleware';
 import {GuildSoundboardSound} from '../../models/GuildSoundboardSound';
-import {getCachedUserPartialResponses} from '../../user/UserCacheHelpers';
 import {serializeSoundboardSoundForAudit} from '../../utils/AuditSerializationUtils';
 import {requirePermission} from '../../utils/PermissionUtils';
 import type {GuildAuditLogService} from '../GuildAuditLogService';
@@ -95,9 +93,11 @@ interface EffectiveSoundboardLimits {
 	maxDurationMsCeiling: number;
 	maxSoundsCeiling: number;
 	restartOnRepeat: boolean;
+	minVolumePercent: number;
 }
 
 const SOUNDBOARD_DEFAULT_RESTART_ON_REPEAT = false;
+const SOUNDBOARD_DEFAULT_MIN_VOLUME_PERCENT = 0;
 
 export class GuildSoundboardService {
 	constructor(
@@ -180,6 +180,7 @@ export class GuildSoundboardService {
 			maxDurationMsCeiling: instance.maxDurationMs,
 			maxSoundsCeiling: instance.maxSounds,
 			restartOnRepeat: settings?.restart_on_repeat ?? SOUNDBOARD_DEFAULT_RESTART_ON_REPEAT,
+			minVolumePercent: settings?.min_volume_percent ?? SOUNDBOARD_DEFAULT_MIN_VOLUME_PERCENT,
 		};
 	}
 
@@ -191,11 +192,7 @@ export class GuildSoundboardService {
 		await this.gatewayService.getGuildData({guildId, userId});
 		const [sounds, limits] = await Promise.all([this.repository.listSounds(guildId), this.getEffectiveLimits(guildId)]);
 		const userIds = [...new Set(sounds.map((sound) => sound.creatorId))];
-		const users = await getCachedUserPartialResponses({
-			userIds,
-			userCacheService: this.userCacheService,
-			requestCache,
-		});
+		const users = await this.userCacheService.getUserPartialResponses(userIds, requestCache);
 		return {
 			sounds: sounds.map((sound) => ({
 				sound,
@@ -209,7 +206,7 @@ export class GuildSoundboardService {
 	async updateSettings(
 		userId: UserID,
 		guildId: GuildID,
-		params: {maxDurationMs: number; maxSounds: number; restartOnRepeat: boolean},
+		params: {maxDurationMs: number; maxSounds: number; restartOnRepeat: boolean; minVolumePercent?: number},
 	): Promise<EffectiveSoundboardLimits> {
 		this.assertEnabled();
 		await requirePermission(this.gatewayService, {guildId, userId, permission: Permissions.MANAGE_GUILD});
@@ -243,6 +240,8 @@ export class GuildSoundboardService {
 			max_duration_ms: requestedDurationMs,
 			max_sounds: requestedSounds,
 			restart_on_repeat: params.restartOnRepeat,
+			min_volume_percent:
+				params.minVolumePercent ?? existing?.min_volume_percent ?? SOUNDBOARD_DEFAULT_MIN_VOLUME_PERCENT,
 			version: (existing?.version ?? 0) + 1,
 		};
 		await this.repository.upsertSettings(row);
@@ -259,11 +258,7 @@ export class GuildSoundboardService {
 		sound: GuildSoundboardSound,
 		requestCache: RequestCache,
 	): Promise<UserPartialResponse | null> {
-		const users = await getCachedUserPartialResponses({
-			userIds: [sound.creatorId],
-			userCacheService: this.userCacheService,
-			requestCache,
-		});
+		const users = await this.userCacheService.getUserPartialResponses([sound.creatorId], requestCache);
 		return users.get(sound.creatorId) ?? null;
 	}
 
@@ -314,11 +309,8 @@ export class GuildSoundboardService {
 			});
 		}
 		const metadataDurationSeconds = typeof metadata.duration === 'number' ? metadata.duration : null;
-		const durationMs = await resolveEntranceSoundDurationMs({
-			bytes,
-			extension,
-			metadataDurationSeconds,
-		});
+		const durationSeconds = (await this.mediaService.getAudioDurationSeconds(trimmed)) ?? metadataDurationSeconds;
+		const durationMs = durationSeconds == null ? null : Math.round(durationSeconds * 1000);
 		if (durationMs == null) {
 			throw InputValidationError.fromCode('audio', ValidationErrorCodes.SOUNDBOARD_SOUND_INVALID_FORMAT);
 		}

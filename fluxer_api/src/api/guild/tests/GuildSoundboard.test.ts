@@ -15,7 +15,16 @@ import {addMemberRole, createChannel, createGuild, createRole, setupTestGuildWit
 
 const MANAGE_EXPRESSIONS = 1n << 30n;
 
-const WAV_BYTES = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(32)]);
+// A 44-byte WAV header that declares exactly one second of audio (byte rate 8000, data size 8000),
+// which is what the test media service reads the duration from.
+const WAV_BYTES = (() => {
+	const bytes = Buffer.alloc(44);
+	bytes.write('RIFF', 0, 'ascii');
+	bytes.write('WAVE', 8, 'ascii');
+	bytes.writeUInt32LE(8000, 28);
+	bytes.writeUInt32LE(8000, 40);
+	return bytes;
+})();
 const WAV_BASE64 = WAV_BYTES.toString('base64');
 
 interface SoundboardSound {
@@ -32,6 +41,7 @@ interface SoundboardLibrary {
 	max_duration_ms_ceiling: number;
 	max_sounds_ceiling: number;
 	restart_on_repeat: boolean;
+	min_volume_percent: number;
 }
 
 interface ValidationErrorBody {
@@ -92,6 +102,7 @@ describe('Guild soundboard', () => {
 		expect(library.max_duration_ms).toBe(SOUNDBOARD_DEFAULT_MAX_DURATION_MS);
 		expect(library.max_sounds_ceiling).toBe(SOUNDBOARD_DEFAULT_MAX_SOUNDS);
 		expect(library.restart_on_repeat).toBe(false);
+		expect(library.min_volume_percent).toBe(0);
 	});
 
 	it('requires Manage Community to change soundboard settings', async () => {
@@ -132,6 +143,35 @@ describe('Guild soundboard', () => {
 		expect(library.max_duration_ms).toBe(2500);
 		expect(library.max_sounds).toBe(4);
 		expect(library.restart_on_repeat).toBe(true);
+	});
+
+	it('stores a minimum volume floor and keeps it when the field is omitted', async () => {
+		const owner = await createTestAccount(harness);
+		const guild = await createGuild(harness, owner.token, 'Soundboard');
+		await createBuilder(harness, owner.token)
+			.patch(`/guilds/${guild.id}/soundboard-settings`)
+			.body({max_duration_ms: 2500, max_sounds: 4, restart_on_repeat: false, min_volume_percent: 15})
+			.expect(HTTP_STATUS.OK)
+			.execute();
+		await createBuilder(harness, owner.token)
+			.patch(`/guilds/${guild.id}/soundboard-settings`)
+			.body({max_duration_ms: 2500, max_sounds: 4, restart_on_repeat: false})
+			.expect(HTTP_STATUS.OK)
+			.execute();
+		const library = await createBuilder<SoundboardLibrary>(harness, owner.token)
+			.get(`/guilds/${guild.id}/soundboard-sounds`)
+			.execute();
+		expect(library.min_volume_percent).toBe(15);
+	});
+
+	it('rejects a minimum volume floor above 100', async () => {
+		const owner = await createTestAccount(harness);
+		const guild = await createGuild(harness, owner.token, 'Soundboard');
+		await createBuilder(harness, owner.token)
+			.patch(`/guilds/${guild.id}/soundboard-settings`)
+			.body({max_duration_ms: 2500, max_sounds: 4, restart_on_repeat: false, min_volume_percent: 150})
+			.expect(HTTP_STATUS.BAD_REQUEST)
+			.execute();
 	});
 
 	it('will not lower the sound limit below the number already uploaded', async () => {

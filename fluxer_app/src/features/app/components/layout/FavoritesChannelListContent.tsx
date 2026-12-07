@@ -22,6 +22,7 @@ import {GuildChannelListSkeleton} from '@app/features/app/components/skeleton/Gu
 import {useChannelHoverPreload} from '@app/features/app/hooks/useChannelHoverPreload';
 import {useMergeRefs} from '@app/features/app/hooks/useMergeRefs';
 import * as LinkChannelCommands from '@app/features/channel/commands/LinkChannelCommands';
+import {ChannelIcon} from '@app/features/channel/components/ChannelIcon';
 import type {Channel} from '@app/features/channel/models/Channel';
 import Channels from '@app/features/channel/state/Channels';
 import {UNKNOWN_CHANNEL_DESCRIPTOR} from '@app/features/channel/utils/ChannelMessageDescriptors';
@@ -38,7 +39,7 @@ import Favorites, {type FavoriteChannel} from '@app/features/messaging/state/Fav
 import * as NavigationCommands from '@app/features/navigation/commands/NavigationCommands';
 import {useLocation} from '@app/features/platform/components/router/RouterReact';
 import ReadStates from '@app/features/read_state/state/ReadStates';
-import TypingIndicator from '@app/features/typing/state/TypingIndicator';
+import RollingTypingStore from '@app/features/typing/rolling/RollingTypingStore';
 import {FavoritesCategoryContextMenu} from '@app/features/ui/action_menu/FavoritesCategoryContextMenu';
 import {FavoritesChannelContextMenu} from '@app/features/ui/action_menu/FavoritesChannelContextMenu';
 import {FavoritesChannelListContextMenu} from '@app/features/ui/action_menu/FavoritesChannelListContextMenu';
@@ -55,7 +56,7 @@ import {Tooltip} from '@app/features/ui/tooltip/Tooltip';
 import UserGuildSettings from '@app/features/user/state/UserGuildSettings';
 import Users from '@app/features/user/state/Users';
 import {FAVORITES_GUILD_ID, ME} from '@fluxer/constants/src/AppConstants';
-import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
+import {isGuildVoiceLikeChannelType} from '@fluxer/constants/src/ChannelConstants';
 import {msg} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react/macro';
 import {CaretDownIcon, PlusIcon, UserPlusIcon} from '@phosphor-icons/react';
@@ -210,7 +211,7 @@ const FavoriteChannelResolvedItem = observer(
 		const isDM = channel.isDM();
 		const recipientId = isDM ? (channel.recipientIds[0] ?? '') : '';
 		const recipient = recipientId ? (Users.getUser(recipientId) ?? null) : null;
-		const isTyping = recipientId ? TypingIndicator.isTyping(channel.id, recipientId) : false;
+		const isTyping = recipientId ? RollingTypingStore.isTyping(channel.id, recipientId) : false;
 		const channelDisplayName = channel.isPrivate() ? ChannelUtils.getDMDisplayName(channel) : channel.name;
 		const displayName = favoriteChannel.nickname || channelDisplayName || i18n._(UNKNOWN_CHANNEL_DESCRIPTOR);
 		const isChannelDirectlyMuted = channel.guildId
@@ -238,7 +239,7 @@ const FavoriteChannelResolvedItem = observer(
 		const {scheduleChannelPreload, cancelChannelPreload, preloadChannelNow} = useChannelHoverPreload({
 			channel,
 			guild,
-			defaultHiddenForChannel: channel.type === ChannelTypes.GUILD_VOICE,
+			defaultHiddenForChannel: isGuildVoiceLikeChannelType(channel.type),
 		});
 		const handleClick = () => {
 			if (LinkChannelCommands.openLinkChannel(channel)) {
@@ -272,6 +273,49 @@ const FavoriteChannelResolvedItem = observer(
 			);
 		};
 		const canInvite = channel.guildId && InviteUtils.canInviteToChannel(channel.id, channel.guildId);
+		let avatarNode: React.ReactNode;
+		if (isGroupDM) {
+			avatarNode = (
+				<GroupDMAvatar
+					channel={channel}
+					size={24}
+					data-flx="app.favorites-channel-list-content.favorite-channel-item.group-dm-avatar"
+				/>
+			);
+		} else if (recipient) {
+			avatarNode = (
+				<StatusAwareAvatar
+					user={recipient}
+					size={24}
+					isTyping={isTyping}
+					showOffline={true}
+					className={favoritesChannelListStyles.avatar}
+					data-flx="app.favorites-channel-list-content.favorite-channel-item.status-aware-avatar"
+				/>
+			);
+		} else if (guild) {
+			avatarNode = (
+				<GuildIcon
+					id={guild.id}
+					name={guild.name}
+					icon={guild.icon}
+					className={favoritesChannelListStyles.avatar}
+					sizePx={24}
+					containerProps={{'aria-hidden': true}}
+					data-flx="app.favorites-channel-list-content.favorite-channel-item.guild-icon"
+				/>
+			);
+		} else {
+			avatarNode = (
+				<div
+					className={favoritesChannelListStyles.avatarPlaceholder}
+					aria-hidden
+					data-flx="app.favorites-channel-list-content.favorite-channel-item.div--4"
+				>
+					{i18n._(DIRECT_MESSAGE_ABBREVIATION_DESCRIPTOR)}
+				</div>
+			);
+		}
 		return (
 			<GenericChannelItem
 				ref={refs}
@@ -317,40 +361,7 @@ const FavoriteChannelResolvedItem = observer(
 					className={favoritesChannelListStyles.avatarContainer}
 					data-flx="app.favorites-channel-list-content.favorite-channel-item.div--3"
 				>
-					{isGroupDM ? (
-						<GroupDMAvatar
-							channel={channel}
-							size={24}
-							data-flx="app.favorites-channel-list-content.favorite-channel-item.group-dm-avatar"
-						/>
-					) : recipient ? (
-						<StatusAwareAvatar
-							user={recipient}
-							size={24}
-							isTyping={isTyping}
-							showOffline={true}
-							className={favoritesChannelListStyles.avatar}
-							data-flx="app.favorites-channel-list-content.favorite-channel-item.status-aware-avatar"
-						/>
-					) : guild ? (
-						<GuildIcon
-							id={guild.id}
-							name={guild.name}
-							icon={guild.icon}
-							className={favoritesChannelListStyles.avatar}
-							sizePx={24}
-							containerProps={{'aria-hidden': true}}
-							data-flx="app.favorites-channel-list-content.favorite-channel-item.guild-icon"
-						/>
-					) : (
-						<div
-							className={favoritesChannelListStyles.avatarPlaceholder}
-							aria-hidden
-							data-flx="app.favorites-channel-list-content.favorite-channel-item.div--4"
-						>
-							{i18n._(DIRECT_MESSAGE_ABBREVIATION_DESCRIPTOR)}
-						</div>
-					)}
+					{avatarNode}
 					{!channel.isPrivate() && (
 						<div
 							className={clsx(
@@ -359,12 +370,14 @@ const FavoriteChannelResolvedItem = observer(
 							)}
 							data-flx="app.favorites-channel-list-content.favorite-channel-item.div--5"
 						>
-							{ChannelUtils.getIcon(channel, {
-								className: clsx(
+							<ChannelIcon
+								channel={channel}
+								className={clsx(
 									favoritesChannelListStyles.channelBadgeIcon,
 									shouldShowSelectedState && favoritesChannelListStyles.channelBadgeSelectedIcon,
-								),
-							})}
+								)}
+								data-flx="app.favorites-channel-list-content.favorite-channel-resolved-item.channel-icon"
+							/>
 						</div>
 					)}
 				</div>

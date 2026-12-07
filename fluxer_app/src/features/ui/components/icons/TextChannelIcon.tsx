@@ -3,20 +3,20 @@
 import type {IconProps} from '@phosphor-icons/react';
 import React from 'react';
 
-export const TextChannelIcon = React.forwardRef<SVGSVGElement, IconProps>(({size = 256, className, ...props}, ref) => (
-	<svg
-		ref={ref}
-		width={size}
-		height={size}
-		viewBox="0 0 256 256"
-		fill="none"
-		xmlns="http://www.w3.org/2000/svg"
-		className={className}
-		aria-hidden={true}
-		data-flx="ui.icons.text-channel-icon.svg"
-		{...props}
-	>
-		<g clipPath="url(#clip_text)" data-flx="ui.icons.text-channel-icon.g">
+export const TextChannelIcon = React.forwardRef<SVGSVGElement, IconProps>(
+	({size = 256, className, weight: _weight, mirrored: _mirrored, ...props}, ref) => (
+		<svg
+			ref={ref}
+			width={size}
+			height={size}
+			viewBox="0 0 256 256"
+			fill="none"
+			xmlns="http://www.w3.org/2000/svg"
+			className={className}
+			aria-hidden={true}
+			data-flx="ui.icons.text-channel-icon.svg"
+			{...props}
+		>
 			<path
 				fill="currentColor"
 				fillRule="evenodd"
@@ -24,11 +24,6 @@ export const TextChannelIcon = React.forwardRef<SVGSVGElement, IconProps>(({size
 				clipRule="evenodd"
 				data-flx="ui.icons.text-channel-icon.path"
 			/>
-		</g>
-		<defs data-flx="ui.icons.text-channel-icon.defs">
-			<clipPath id="clip_text" data-flx="ui.icons.text-channel-icon.clip-text">
-				<path fill="currentColor" d="M0 0H256V256H0z" data-flx="ui.icons.text-channel-icon.path--2" />
-			</clipPath>
-		</defs>
-	</svg>
-));
+		</svg>
+	),
+);

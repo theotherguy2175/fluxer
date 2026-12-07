@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Channels from '@app/features/channel/state/Channels';
+import Navigation from '@app/features/navigation/state/Navigation';
 import SelectedChannel from '@app/features/navigation/state/SelectedChannel';
 import {
 	type AutoAckWindowSnapshot,
@@ -17,7 +18,7 @@ import MediaViewer from '@app/features/ui/state/MediaViewer';
 import CompactVoiceCallHeight, {getGuildVoiceCallExpansionKey} from '@app/features/voice/state/CompactVoiceCallHeight';
 import VoiceCallFullscreen from '@app/features/voice/state/VoiceCallFullscreen';
 import Window from '@app/features/window/state/Window';
-import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
+import {isGuildVoiceLikeChannelType} from '@fluxer/constants/src/ChannelConstants';
 import {makeAutoObservable, reaction} from 'mobx';
 
 const logger = new Logger('AutoAck');
@@ -53,7 +54,7 @@ class AutoAck {
 					const ackedManually = readState?.ackedManually ?? false;
 					const channel = Channels.getChannel(channelId);
 					const isGuildVoiceCallExpanded =
-						channel?.type === ChannelTypes.GUILD_VOICE
+						channel != null && isGuildVoiceLikeChannelType(channel.type)
 							? CompactVoiceCallHeight.getExpandedForKey(getGuildVoiceCallExpansionKey(channelId), true)
 							: false;
 					const isTextChatVisible = isTextChatVisibleForAutoAck({
@@ -73,6 +74,23 @@ class AutoAck {
 					name: 'AutoAck.updateAutoAckState',
 					fireImmediately: true,
 				},
+			);
+			reaction(
+				() => {
+					const windowId = `${Window.windowId}:thread-panel`;
+					const channelId = Navigation.threadId;
+					if (!channelId) {
+						return {windowId, channelId: null, isAtBottom: false, canAutoAck: false};
+					}
+					const isAtBottom = Dimension.channelPinnedToEnd(channelId) ?? false;
+					const ackedManually = ReadStates.getIfExists(channelId)?.ackedManually ?? false;
+					const canAutoAck = !ackedManually && Window.focused && !MediaViewer.isOpen;
+					return {windowId, channelId, isAtBottom, canAutoAck};
+				},
+				(conditions) => {
+					this.updateAutoAckState(conditions);
+				},
+				{name: 'AutoAck.updateThreadPanelAutoAckState', fireImmediately: true},
 			);
 		});
 	}

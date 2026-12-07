@@ -2,6 +2,7 @@
 
 import {EVERYONE_MENTION, HERE_MENTION, ROLES_MENTION} from '@app/features/app/config/I18nDisplayConstants';
 import {Permissions} from '@fluxer/constants/src/ChannelConstants';
+import {ThreadPermissionFlags} from '@fluxer/constants/src/ThreadPermissionUtils';
 import type {I18n, MessageDescriptor} from '@lingui/core';
 import {msg} from '@lingui/core/macro';
 
@@ -511,6 +512,25 @@ const DEAFEN_MEMBERS_DESCRIPTOR = msg({
 	message: 'Deafen members',
 	comment: 'Permission name: allows moderators to deafen other voice participants.',
 });
+const REQUEST_TO_SPEAK_DESCRIPTOR = msg({
+	message: 'Request to speak',
+	comment:
+		'Permission name: allows members in the audience of a stage channel to ask to become a speaker. A stage channel is a voice channel where a few speakers talk and everyone else listens.',
+});
+const REQUEST_TO_SPEAK_PERMISSION_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Ask to speak in stage channels. Stage moderators decide who becomes a speaker.',
+	comment:
+		'Permission description in the role/permission editor for the Request to Speak permission at community scope. Stage moderators are members who can manage the channel, mute members and move members.',
+});
+const REQUEST_TO_SPEAK_CHANNEL_PERMISSION_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Ask to speak in this stage. Stage moderators decide who becomes a speaker.',
+	comment: 'Permission description in the channel-scoped permissions editor for the Request to Speak permission.',
+});
+const STAGE_PERMISSIONS_CATEGORY_DESCRIPTOR = msg({
+	message: 'Stage',
+	comment:
+		'Section heading in the permission editor for permissions that only apply to stage channels. A stage channel is a voice channel where a few speakers talk and everyone else listens.',
+});
 const MOVE_MEMBERS_DESCRIPTOR = msg({
 	message: 'Move members',
 	comment: 'Permission name: allows moving members between voice channels.',
@@ -534,6 +554,7 @@ export type PermissionCategory =
 	| 'moderation'
 	| 'channelAccess'
 	| 'audioVideo'
+	| 'stage'
 	| 'channelManagement';
 export type PermissionScope = 'guild' | 'channel';
 
@@ -543,9 +564,46 @@ const PERMISSION_CATEGORY_DESCRIPTORS: Record<PermissionCategory, MessageDescrip
 	moderation: MODERATION_DESCRIPTOR,
 	channelAccess: CHANNEL_ACCESS_DESCRIPTOR,
 	audioVideo: AUDIO_AND_VIDEO_DESCRIPTOR,
+	stage: STAGE_PERMISSIONS_CATEGORY_DESCRIPTOR,
 	channelManagement: CHANNEL_MANAGEMENT_DESCRIPTOR,
 };
+const MANAGE_THREADS_DESCRIPTOR = msg({
+	message: 'Manage threads',
+	comment: 'Permission name. Lets members rename, close, lock and delete threads and see private threads.',
+});
+const CREATE_PUBLIC_THREADS_DESCRIPTOR = msg({
+	message: 'Create public threads',
+	comment: 'Permission name. Lets members start threads everyone in the channel can see.',
+});
+const CREATE_PRIVATE_THREADS_DESCRIPTOR = msg({
+	message: 'Create private threads',
+	comment: 'Permission name. Lets members start invite-only threads.',
+});
+const SEND_MESSAGES_IN_THREADS_DESCRIPTOR = msg({
+	message: 'Send messages in threads',
+	comment: 'Permission name. Lets members send messages in threads.',
+});
+const MANAGE_THREADS_PERMISSION_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Allows members to rename, close, lock and delete threads, and to view private threads.',
+	comment: 'Description of the Manage threads permission.',
+});
+const CREATE_PUBLIC_THREADS_PERMISSION_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Allows members to start threads that everyone in the channel can see.',
+	comment: 'Description of the Create public threads permission.',
+});
+const CREATE_PRIVATE_THREADS_PERMISSION_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Allows members to start threads that only invited members and moderators can see.',
+	comment: 'Description of the Create private threads permission.',
+});
+const SEND_MESSAGES_IN_THREADS_PERMISSION_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Allows members to send messages in threads.',
+	comment: 'Description of the Send messages in threads permission.',
+});
 const PERMISSION_TITLE_DESCRIPTORS = new Map<bigint, MessageDescriptor>([
+	[ThreadPermissionFlags.MANAGE_THREADS, MANAGE_THREADS_DESCRIPTOR],
+	[ThreadPermissionFlags.CREATE_PUBLIC_THREADS, CREATE_PUBLIC_THREADS_DESCRIPTOR],
+	[ThreadPermissionFlags.CREATE_PRIVATE_THREADS, CREATE_PRIVATE_THREADS_DESCRIPTOR],
+	[ThreadPermissionFlags.SEND_MESSAGES_IN_THREADS, SEND_MESSAGES_IN_THREADS_DESCRIPTOR],
 	[Permissions.ADMINISTRATOR, ADMINISTRATOR_DESCRIPTOR],
 	[Permissions.VIEW_AUDIT_LOG, VIEW_ACTIVITY_LOG_DESCRIPTOR],
 	[Permissions.MANAGE_GUILD, MANAGE_COMMUNITY_DESCRIPTOR],
@@ -592,8 +650,13 @@ const PERMISSION_TITLE_DESCRIPTORS = new Map<bigint, MessageDescriptor>([
 	[Permissions.DEAFEN_MEMBERS, DEAFEN_MEMBERS_DESCRIPTOR],
 	[Permissions.MOVE_MEMBERS, MOVE_MEMBERS_DESCRIPTOR],
 	[Permissions.UPDATE_RTC_REGION, SET_VOICE_REGION_DESCRIPTOR],
+	[Permissions.REQUEST_TO_SPEAK, REQUEST_TO_SPEAK_DESCRIPTOR],
 ]);
 const PERMISSION_DESCRIPTION_DESCRIPTORS = new Map<bigint, MessageDescriptor>([
+	[ThreadPermissionFlags.MANAGE_THREADS, MANAGE_THREADS_PERMISSION_DESCRIPTION_DESCRIPTOR],
+	[ThreadPermissionFlags.CREATE_PUBLIC_THREADS, CREATE_PUBLIC_THREADS_PERMISSION_DESCRIPTION_DESCRIPTOR],
+	[ThreadPermissionFlags.CREATE_PRIVATE_THREADS, CREATE_PRIVATE_THREADS_PERMISSION_DESCRIPTION_DESCRIPTOR],
+	[ThreadPermissionFlags.SEND_MESSAGES_IN_THREADS, SEND_MESSAGES_IN_THREADS_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.ADMINISTRATOR, ADMINISTRATOR_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.VIEW_AUDIT_LOG, VIEW_ACTIVITY_LOG_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.MANAGE_GUILD, MANAGE_COMMUNITY_PERMISSION_DESCRIPTION_DESCRIPTOR],
@@ -634,6 +697,7 @@ const PERMISSION_DESCRIPTION_DESCRIPTORS = new Map<bigint, MessageDescriptor>([
 	[Permissions.DEAFEN_MEMBERS, DEAFEN_MEMBERS_GUILD_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.MOVE_MEMBERS, MOVE_MEMBERS_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.UPDATE_RTC_REGION, SET_VOICE_REGION_GUILD_PERMISSION_DESCRIPTION_DESCRIPTOR],
+	[Permissions.REQUEST_TO_SPEAK, REQUEST_TO_SPEAK_PERMISSION_DESCRIPTION_DESCRIPTOR],
 ]);
 const CHANNEL_PERMISSION_TITLE_OVERRIDES = new Map<bigint, MessageDescriptor>([
 	[Permissions.MANAGE_CHANNELS, MANAGE_CHANNEL_DESCRIPTOR],
@@ -672,6 +736,7 @@ const CHANNEL_PERMISSION_DESCRIPTION_OVERRIDES = new Map<bigint, MessageDescript
 	[Permissions.DEAFEN_MEMBERS, DEAFEN_MEMBERS_CHANNEL_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.MOVE_MEMBERS, MOVE_MEMBERS_CHANNEL_PERMISSION_DESCRIPTION_DESCRIPTOR],
 	[Permissions.UPDATE_RTC_REGION, SET_VOICE_REGION_CHANNEL_PERMISSION_DESCRIPTION_DESCRIPTOR],
+	[Permissions.REQUEST_TO_SPEAK, REQUEST_TO_SPEAK_CHANNEL_PERMISSION_DESCRIPTION_DESCRIPTOR],
 ]);
 
 export function getPermissionTitleDescriptor(

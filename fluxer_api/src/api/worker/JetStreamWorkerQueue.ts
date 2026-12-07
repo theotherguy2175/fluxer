@@ -2,6 +2,7 @@
 
 import {randomUUID} from 'node:crypto';
 import {Logger} from '@app/api/Logger';
+import {parseJsonRecord} from '@app/api/utils/JsonBoundaryUtils';
 import type {WorkerLaneDefinition} from '@app/api/worker/WorkerLaneConfig';
 import {WorkerQueueOverflowError} from '@app/api/worker/WorkerQueueOverflowError';
 import {
@@ -12,6 +13,8 @@ import {
 	DiscardPolicy,
 	JetStreamApiError,
 	type JetStreamManager,
+	type MsgRequest,
+	type NextMsgRequest,
 	ReplayPolicy,
 	RetentionPolicy,
 	StorageType,
@@ -97,6 +100,12 @@ function describeStreamRejection(error: unknown): string | null {
 		return null;
 	}
 	return error.apiError().description || 'stream rejected the publish';
+}
+
+function isSameInstant(a: string, b: string): boolean {
+	if (a === b) return true;
+	const parsedA = Date.parse(a);
+	return Number.isFinite(parsedA) && parsedA === Date.parse(b);
 }
 
 export class JetStreamWorkerQueue {
@@ -415,8 +424,20 @@ export class JetStreamWorkerQueue {
 		const updated = await jsm.consumers.update(STREAM_NAME, lane.consumerName, config);
 		this.requireConsumerConfiguration(updated, lane.consumerName);
 		const current = await this.readConsumer(jsm, lane.consumerName);
-		if (current?.created !== existing.created) {
-			throw new Error(`Worker consumer ${lane.consumerName} was replaced during startup`);
+		if (current === null) {
+			throw new Error(`Worker consumer ${lane.consumerName} was deleted during startup`);
+		}
+		if (!isSameInstant(current.created, existing.created)) {
+			this.requireConsumerConfiguration(current, lane.consumerName);
+			this.requireConsumerConfiguration(
+				await jsm.consumers.update(STREAM_NAME, lane.consumerName, config),
+				lane.consumerName,
+			);
+			Logger.warn(
+				{lane: lane.name, consumer: lane.consumerName, previous: existing.created, current: current.created},
+				'Consumer was recreated by another worker during startup, using the current one',
+			);
+			return;
 		}
 		Logger.info({lane: lane.name, consumer: lane.consumerName}, 'Consumer updated without resetting delivery state');
 	}
@@ -465,8 +486,6 @@ export class JetStreamWorkerQueue {
 		payload: WorkerJobPayload,
 		options?: {
 			runAt?: Date;
-			maxAttempts?: number;
-			priority?: number;
 			jobKey?: string;
 		},
 	): Promise<{seq: string; duplicate: boolean}> {
@@ -475,8 +494,6 @@ export class JetStreamWorkerQueue {
 		const body = JSON.stringify({
 			payload,
 			run_at: options?.runAt?.toISOString(),
-			max_attempts: options?.maxAttempts ?? 5,
-			priority: options?.priority ?? 0,
 			created_at: new Date().toISOString(),
 		});
 		const msgID = options?.jobKey ? `${taskType}:${options.jobKey}` : randomUUID();
@@ -515,6 +532,34 @@ export class JetStreamWorkerQueue {
 			msgID: meta.messageId,
 			timeout: DLQ_PUBLISH_TIMEOUT_MS,
 		});
+	}
+
+	async eraseMessage(seq: number): Promise<void> {
+		const jsm = await this.connectionManager.getJetStreamManager();
+		await jsm.streams.deleteMessage(STREAM_NAME, seq, true);
+	}
+
+	async sampleBacklog(
+		consumerName: string,
+		taskType: string,
+		limit: number,
+	): Promise<{pending: number; payloads: Array<Record<string, unknown>>}> {
+		const jsm = await this.connectionManager.getJetStreamManager();
+		const consumer = await jsm.consumers.info(STREAM_NAME, consumerName);
+		const payloads: Array<Record<string, unknown>> = [];
+		let seq = 0;
+		while (payloads.length < limit) {
+			const query: NextMsgRequest = {seq, next_by_subj: `${SUBJECT_PREFIX}${taskType}`};
+			const stored = await jsm.streams.getMessage(STREAM_NAME, query as unknown as MsgRequest);
+			if (!stored) break;
+			const envelope = parseJsonRecord(new TextDecoder().decode(stored.data));
+			const payload = envelope?.payload;
+			if (payload !== null && typeof payload === 'object' && !Array.isArray(payload)) {
+				payloads.push(payload as Record<string, unknown>);
+			}
+			seq = stored.seq + 1;
+		}
+		return {pending: consumer.num_pending + consumer.num_ack_pending, payloads};
 	}
 
 	getStreamName(): string {

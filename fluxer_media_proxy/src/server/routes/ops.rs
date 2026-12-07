@@ -19,10 +19,6 @@ pub(in crate::server) async fn health(State(app): State<Arc<AppState>>) -> Strin
     )
 }
 
-fn is_loopback_peer(peer: &SocketAddr) -> bool {
-    peer.ip().to_canonical().is_loopback()
-}
-
 pub(in crate::server) async fn metrics_handler(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     State(app): State<Arc<AppState>>,
@@ -30,6 +26,14 @@ pub(in crate::server) async fn metrics_handler(
     if !is_loopback_peer(&peer) {
         return text(StatusCode::FORBIDDEN, "FORBIDDEN");
     }
+    metrics_response(&app)
+}
+
+pub(in crate::server) async fn metrics_port_handler(State(app): State<Arc<AppState>>) -> Response {
+    metrics_response(&app)
+}
+
+fn metrics_response(app: &AppState) -> Response {
     let mut response = Response::new(Body::from(app.metrics.render()));
     http_headers::add_security_headers(response.headers_mut());
     response.headers_mut().insert(
@@ -41,6 +45,8 @@ pub(in crate::server) async fn metrics_handler(
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
+
+use fluxer_common::metrics::is_loopback_peer;
 
 #[cfg(test)]
 mod tests {
@@ -58,25 +64,8 @@ mod tests {
         Arc::new(AppState::for_tests(cfg))
     }
 
-    #[test]
-    fn metrics_guard_accepts_loopback_peers() {
-        assert!(is_loopback_peer(&test_peer("127.0.0.1:5000")));
-        assert!(is_loopback_peer(&test_peer("127.0.0.2:5000")));
-        assert!(is_loopback_peer(&test_peer("[::1]:5000")));
-        assert!(is_loopback_peer(&test_peer("[::ffff:127.0.0.1]:5000")));
-    }
-
-    #[test]
-    fn metrics_guard_rejects_remote_peers() {
-        assert!(!is_loopback_peer(&test_peer("8.8.8.8:5000")));
-        assert!(!is_loopback_peer(&test_peer("10.0.0.5:5000")));
-        assert!(!is_loopback_peer(&test_peer("172.18.0.4:5000")));
-        assert!(!is_loopback_peer(&test_peer("[fe80::1]:5000")));
-        assert!(!is_loopback_peer(&test_peer("[::ffff:8.8.8.8]:5000")));
-    }
-
     #[tokio::test]
-    async fn metrics_denial_uses_the_shared_text_shape() {
+    async fn metrics_refuse_a_non_loopback_peer() {
         let response = metrics_handler(
             ConnectInfo(test_peer("8.8.8.8:5000")),
             State(test_app_state()),

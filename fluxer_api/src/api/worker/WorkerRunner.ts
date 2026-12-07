@@ -3,7 +3,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {ArchiveAttemptSupersededError} from '@app/api/archive/ArchiveAttemptSupersededError';
 import {ArchiveTaskDeferredError, ArchiveTerminalFailureError, isArchiveTask} from '@app/api/archive/ArchiveTask';
-import type {IJobLedgerRepository} from '@app/api/jobs/IJobLedgerRepository';
+import type {JobLedgerRepository} from '@app/api/jobs/JobLedgerRepository';
 import {Logger} from '@app/api/Logger';
 import {getWorkerService} from '@app/api/middleware/ServiceRegistry';
 import {isJsonRecord, parseJsonRecord} from '@app/api/utils/JsonBoundaryUtils';
@@ -16,7 +16,7 @@ import {
 } from '@app/api/worker/WorkerHeartbeat';
 import type {ConsumerMessages, FetchOptions, JsMsg} from '@nats-io/jetstream';
 import type {IWorkerService} from '@pkgs/worker/src/contracts/IWorkerService';
-import {JobCancelledError, type WorkerTaskHandler} from '@pkgs/worker/src/contracts/WorkerTask';
+import {JobCancelledError, JobFailedError, type WorkerTaskHandler} from '@pkgs/worker/src/contracts/WorkerTask';
 
 const MAX_DLQ_PUBLISH_ATTEMPTS = 3;
 const DLQ_RETRY_DELAY_MS = 250;
@@ -47,6 +47,7 @@ interface WorkerRunnerQueue {
 		originalPayload: Record<string, unknown>,
 		meta: WorkerDeadLetterMetadata,
 	): Promise<void>;
+	eraseMessage(seq: number): Promise<void>;
 }
 
 interface WorkerRunnerOptions {
@@ -55,11 +56,12 @@ interface WorkerRunnerOptions {
 	queue: WorkerRunnerQueue;
 	consumerName: string;
 	laneName: string;
-	ledger: IJobLedgerRepository;
+	ledger: JobLedgerRepository;
 	workerId?: string;
 	concurrency?: number;
 	maxDeliver?: number;
 	ackWaitMs?: number;
+	eraseHandledMessages?: boolean;
 	heartbeat?: WorkerHeartbeat;
 }
 
@@ -73,8 +75,9 @@ export class WorkerRunner {
 	private readonly concurrency: number;
 	private readonly maxDeliver: number;
 	private readonly ackWaitMs: number;
+	private readonly eraseHandledMessages: boolean;
 	private readonly workerService: IWorkerService;
-	private readonly ledger: IJobLedgerRepository;
+	private readonly ledger: JobLedgerRepository;
 	private readonly heartbeat: WorkerHeartbeat | null;
 	private heartbeatSignal: WorkerHeartbeatSignal | null = null;
 	private heartbeatTimer: NodeJS.Timeout | null = null;
@@ -83,7 +86,7 @@ export class WorkerRunner {
 	private startup: Promise<void> | null = null;
 	private shutdown: Promise<void> | null = null;
 	private processingLoop: Promise<void> | null = null;
-	private readonly inFlightJobs = new Set<Promise<void>>();
+	private readonly inFlightJobs = new Map<Promise<void>, string>();
 
 	constructor(options: WorkerRunnerOptions) {
 		this.tasks = options.tasks;
@@ -110,6 +113,7 @@ export class WorkerRunner {
 				`Worker ackWaitMs must be a safe integer between ${MIN_ACK_HEARTBEAT_MS * 2} and ${MAX_ACK_WAIT_MS}`,
 			);
 		}
+		this.eraseHandledMessages = options.eraseHandledMessages ?? false;
 		this.workerService = getWorkerService();
 		this.ledger = options.ledger;
 		this.heartbeat = options.heartbeat ?? null;
@@ -164,6 +168,10 @@ export class WorkerRunner {
 			this.shutdown = null;
 		});
 		await this.shutdown;
+	}
+
+	inFlightTaskTypes(): Array<string> {
+		return [...this.inFlightJobs.values()];
 	}
 
 	private async stopConsuming(): Promise<void> {
@@ -245,15 +253,12 @@ export class WorkerRunner {
 		try {
 			while (this.running) {
 				while (this.inFlightJobs.size >= this.concurrency) {
-					await Promise.race(this.inFlightJobs);
+					await Promise.race(this.inFlightJobs.keys());
 				}
 				if (!this.running) {
 					break;
 				}
-				const messages = await consumer.fetch({
-					max_messages: this.concurrency - this.inFlightJobs.size,
-					idle_heartbeat: 5000,
-				});
+				const messages = await consumer.fetch({max_messages: this.concurrency - this.inFlightJobs.size});
 				this.consumerMessages = messages;
 				if (!this.running) {
 					messages.stop();
@@ -286,7 +291,7 @@ export class WorkerRunner {
 				}
 			}
 		} finally {
-			await Promise.allSettled(this.inFlightJobs);
+			await Promise.allSettled(this.inFlightJobs.keys());
 		}
 	}
 
@@ -322,7 +327,7 @@ export class WorkerRunner {
 			.finally(() => {
 				this.inFlightJobs.delete(jobPromise);
 			});
-		this.inFlightJobs.add(jobPromise);
+		this.inFlightJobs.set(jobPromise, taskType);
 	}
 
 	protected async processJob(taskType: string, msg: JsMsg): Promise<boolean> {
@@ -440,6 +445,9 @@ export class WorkerRunner {
 					Logger.warn({err, jobId: ledgerJobId.toString()}, 'Ledger markSucceeded failed');
 				}
 			}
+			if (this.eraseHandledMessages) {
+				await this.eraseHandledMessage(taskType, msg);
+			}
 			msg.ack();
 			return true;
 		} catch (error) {
@@ -473,7 +481,7 @@ export class WorkerRunner {
 				return false;
 			}
 			const deliveryCount = msg.info.deliveryCount;
-			const isLastDelivery = deliveryCount >= this.maxDeliver;
+			const isLastDelivery = deliveryCount >= this.maxDeliver || error instanceof JobFailedError;
 			const errorMessage = error instanceof Error ? error.message : String(error);
 			if (archiveTask || isLastDelivery) {
 				Logger.error(
@@ -506,6 +514,14 @@ export class WorkerRunner {
 				msg.nak(5000);
 			}
 			return false;
+		}
+	}
+
+	private async eraseHandledMessage(taskType: string, msg: JsMsg): Promise<void> {
+		try {
+			await this.queue.eraseMessage(msg.seq);
+		} catch (err) {
+			Logger.warn({taskType, seq: msg.seq, err}, 'Could not erase a handled job from the stream');
 		}
 	}
 

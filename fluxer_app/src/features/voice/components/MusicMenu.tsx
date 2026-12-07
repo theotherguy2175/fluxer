@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as GuildMusicCommands from '@app/features/expressions/commands/GuildMusicCommands';
-import {readBlobAsBase64NoPrefix} from '@app/features/expressions/utils/ImageUploadFileUtils';
 import {openFilePicker} from '@app/features/messaging/utils/FilePickerUtils';
 import {formatFileSize} from '@app/features/messaging/utils/FileUtils';
 import Permission from '@app/features/permissions/state/Permission';
 import {Logger} from '@app/features/platform/utils/AppLogger';
+import {readBlobAsBase64NoPrefix} from '@app/features/platform/utils/BlobDataUrl';
 import {Slider} from '@app/features/ui/components/Slider';
 import styles from '@app/features/voice/components/MusicMenu.module.css';
 import {MusicSourceList, type SourceGroup, type SourceItem} from '@app/features/voice/components/MusicSourceList';

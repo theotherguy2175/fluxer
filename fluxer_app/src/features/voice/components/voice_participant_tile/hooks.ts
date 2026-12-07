@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {Endpoints} from '@app/features/app/constants/Endpoints';
+import {wrapDesktopLocalUploadURL} from '@app/features/messaging/utils/DesktopResourceUrl';
 import {http} from '@app/features/platform/transport/RestTransport';
 import {HttpError} from '@app/features/platform/types/EndpointError';
 import {observeResize} from '@app/features/platform/utils/SharedResizeObserver';
@@ -64,16 +65,12 @@ import {useContext, useEffect, useMemo, useRef, useState} from 'react';
 const SCREEN_SHARE_SOURCE = VoiceTrackSource.ScreenShare as Track.Source;
 const SCREEN_SHARE_AUDIO_SOURCE = VoiceTrackSource.ScreenShareAudio as Track.Source;
 const VOICE_ENGINE_V2_SCREEN_SOURCE = 'screen';
-export const VIDEO_UNSUBSCRIBE_GRACE_MS = 2000;
+const VIDEO_UNSUBSCRIBE_GRACE_MS = 2000;
 
 export class UnsubscribeGraceGate {
 	private timeoutId: ReturnType<typeof setTimeout> | null = null;
 
 	constructor(private readonly graceMs: number) {}
-
-	get isPending(): boolean {
-		return this.timeoutId !== null;
-	}
 
 	scheduleDisable(onDisable: () => void): void {
 		if (this.timeoutId !== null) return;
@@ -173,20 +170,47 @@ export function useTileContextMenuActive(tileElRef: React.RefObject<HTMLElement 
 	return open;
 }
 
+type ManagedVideoPublicationRef = React.RefObject<RemoteTrackPublication | null>;
+
+const managedVideoPublicationHolders = new WeakMap<RemoteTrackPublication, Set<ManagedVideoPublicationRef>>();
+
+function holdManagedVideoPublication(
+	managedPublicationRef: ManagedVideoPublicationRef,
+	publication: RemoteTrackPublication,
+): void {
+	managedPublicationRef.current = publication;
+	let holders = managedVideoPublicationHolders.get(publication);
+	if (!holders) {
+		holders = new Set();
+		managedVideoPublicationHolders.set(publication, holders);
+	}
+	holders.add(managedPublicationRef);
+}
+
+function releaseManagedVideoPublication(
+	managedPublicationRef: ManagedVideoPublicationRef,
+	publication: RemoteTrackPublication,
+): boolean {
+	if (managedPublicationRef.current === publication) {
+		managedPublicationRef.current = null;
+	}
+	const holders = managedVideoPublicationHolders.get(publication);
+	holders?.delete(managedPublicationRef);
+	return Boolean(holders && holders.size > 0);
+}
+
 function unsubscribeManagedVideoPublication(
-	managedPublicationRef: React.RefObject<RemoteTrackPublication | null>,
+	managedPublicationRef: ManagedVideoPublicationRef,
 	publication: RemoteTrackPublication | null,
 ): void {
 	if (!publication) return;
+	if (releaseManagedVideoPublication(managedPublicationRef, publication)) return;
 	try {
 		if (publication.isSubscribed) {
 			publication.setSubscribed(false);
 		}
 	} catch (err) {
 		logger.error('setSubscribed(false) failed for managed video publication', err);
-	}
-	if (managedPublicationRef.current === publication) {
-		managedPublicationRef.current = null;
 	}
 }
 
@@ -246,9 +270,9 @@ export function useAutoVideoSubscription(opts: {
 			lastRequestedRef.current.desired = shouldSubscribe;
 			if (shouldSubscribe) {
 				graceGate.cancel();
-				managedPublicationRef.current = pub;
-			} else if (managedPublicationRef.current === pub) {
-				managedPublicationRef.current = null;
+				holdManagedVideoPublication(managedPublicationRef, pub);
+			} else {
+				releaseManagedVideoPublication(managedPublicationRef, pub);
 			}
 			return;
 		}
@@ -258,39 +282,25 @@ export function useAutoVideoSubscription(opts: {
 			graceGate.cancel();
 			try {
 				pub.setSubscribed(shouldSubscribe);
-				managedPublicationRef.current = shouldSubscribe ? pub : null;
+				if (shouldSubscribe) {
+					holdManagedVideoPublication(managedPublicationRef, pub);
+				} else {
+					releaseManagedVideoPublication(managedPublicationRef, pub);
+				}
 			} catch (err) {
 				logger.error('setSubscribed failed', err);
 			}
 			return;
 		}
 		graceGate.scheduleDisable(() => {
-			try {
-				if (pub.isSubscribed) {
-					pub.setSubscribed(false);
-				}
-				if (managedPublicationRef.current === pub) {
-					managedPublicationRef.current = null;
-				}
-			} catch (err) {
-				logger.error('setSubscribed(false) failed after unsubscribe grace period', err);
-			}
+			unsubscribeManagedPublication(pub);
 		});
 	}, [enabled, trackRef, isIntersecting, videoLocallyDisabled, isLocalParticipant, isScreenShare]);
 	useEffect(() => {
 		return () => {
 			graceGateRef.current?.cancel();
-			const publication = managedPublicationRef.current;
-			managedPublicationRef.current = null;
 			lastRequestedRef.current = createEmptyAutoVideoSubscriptionRequest();
-			if (!publication) return;
-			try {
-				if (publication.isSubscribed) {
-					publication.setSubscribed(false);
-				}
-			} catch (err) {
-				logger.error('setSubscribed(false) failed during video publication cleanup', err);
-			}
+			unsubscribeManagedVideoPublication(managedPublicationRef, managedPublicationRef.current);
 		};
 	}, []);
 }
@@ -715,8 +725,9 @@ export function useScreensharePreviewUploader(
 					return false;
 				}
 				try {
-					const response = await http.put(uploadUrlResponse.upload_url, {
+					const response = await http.put(wrapDesktopLocalUploadURL(uploadUrlResponse.upload_url), {
 						body,
+						auth: 'none',
 						headers: {'Content-Type': contentType},
 					});
 					if (!isUploadActive()) return false;

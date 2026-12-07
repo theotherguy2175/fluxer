@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {mapGuildsToAdminResponse} from '@app/api/admin/models/GuildTypes';
+import {formatOwnerFields, mapGuildsToAdminResponse} from '@app/api/admin/models/GuildTypes';
 import type {GuildID} from '@app/api/BrandedTypes';
 import {createGuildID, createUserID} from '@app/api/BrandedTypes';
 import {Config} from '@app/api/Config';
-import type {IChannelRepository} from '@app/api/channel/IChannelRepository';
+import type {ChannelRepository} from '@app/api/channel/ChannelRepository';
 import {mapGuildFeatures} from '@app/api/guild/GuildFeatureUtils';
-import type {IGuildRepositoryAggregate} from '@app/api/guild/repositories/IGuildRepositoryAggregate';
+import type {GuildRepository} from '@app/api/guild/repositories/GuildRepository';
 import type {IGatewayService} from '@app/api/infrastructure/IGatewayService';
-import type {IUserRepository} from '@app/api/user/IUserRepository';
+import {Logger} from '@app/api/Logger';
+import {getCachedStageChannelsConfig} from '@app/api/stage/StageChannelsGate';
+import {getStageInstanceRepository} from '@app/api/stage/StageSingletons';
+import type {UserRepository} from '@app/api/user/repositories/UserRepository';
 import {MEDIA_PROXY_ICON_SIZE_DEFAULT} from '@fluxer/constants/src/MediaProxyAssetSizes';
 import type {MediaProxyImageSize} from '@fluxer/constants/src/MediaProxyImageSizes';
-import {UnknownUserError} from '@fluxer/errors/src/domains/user/UnknownUserError';
+import {STAGE_LIMITS} from '@fluxer/constants/src/StageConstants';
 import type {
 	ListGuildMembersRequest,
 	ListUserGuildsRequest,
@@ -22,10 +25,23 @@ import type {ListGuildEmojisResponse, ListGuildStickersResponse} from '@fluxer/s
 const ADMIN_STICKER_MEDIA_RUNG: MediaProxyImageSize = 320;
 
 interface AdminGuildLookupServiceDeps {
-	guildRepository: IGuildRepositoryAggregate;
-	userRepository: IUserRepository;
-	channelRepository: IChannelRepository;
+	guildRepository: GuildRepository;
+	userRepository: UserRepository;
+	channelRepository: ChannelRepository;
 	gatewayService: IGatewayService;
+}
+
+async function listStageInstancesForAdmin(
+	guildId: GuildID,
+): Promise<Array<{id: string; channel_id: string; topic: string}>> {
+	if (!getCachedStageChannelsConfig().enabled) return [];
+	try {
+		const rows = await getStageInstanceRepository().listByGuild(guildId);
+		return rows.map((row) => ({id: row.id.toString(), channel_id: row.channel_id.toString(), topic: row.topic}));
+	} catch (error) {
+		Logger.warn({error, guildId: guildId.toString()}, 'Failed to load stage instances for the admin guild lookup');
+		return [];
+	}
 }
 
 export class AdminGuildLookupService {
@@ -38,18 +54,17 @@ export class AdminGuildLookupService {
 		if (!guild) {
 			return {guild: null};
 		}
-		const [channels, roles, ownerUser] = await Promise.all([
-			channelRepository.listGuildChannels(guildId),
+		const [channels, roles, ownerUser, stageInstances] = await Promise.all([
+			channelRepository.channelData.listGuildChannels(guildId, 'maintenance'),
 			guildRepository.listRoles(guildId),
 			userRepository.findUnique(guild.ownerId),
+			listStageInstancesForAdmin(guildId),
 		]);
 		return {
 			guild: {
 				id: guild.id.toString(),
 				owner_id: guild.ownerId.toString(),
-				owner_username: ownerUser?.username ?? null,
-				owner_global_name: ownerUser?.globalName ?? null,
-				owner_discriminator: ownerUser ? String(ownerUser.discriminator).padStart(4, '0') : null,
+				...formatOwnerFields(ownerUser),
 				name: guild.name,
 				vanity_url_code: guild.vanityUrlCode,
 				icon: guild.iconHash,
@@ -57,18 +72,25 @@ export class AdminGuildLookupService {
 				splash: guild.splashHash,
 				embed_splash: guild.embedSplashHash,
 				features: mapGuildFeatures(guild.features),
+				badge_ids: Array.from(guild.badgeIds, String),
 				verification_level: guild.verificationLevel,
 				mfa_level: guild.mfaLevel,
 				nsfw_level: guild.nsfwLevel,
+				nsfw: guild.nsfw,
+				content_warning_level: guild.contentWarningLevel as 0 | 1,
+				content_warning_text: guild.contentWarningText,
 				explicit_content_filter: guild.explicitContentFilter,
 				default_message_notifications: guild.defaultMessageNotifications,
 				afk_channel_id: guild.afkChannelId?.toString() ?? null,
 				afk_timeout: guild.afkTimeout,
+				max_stage_video_channel_users: guild.maxStageVideoChannelUsers ?? STAGE_LIMITS.DEFAULT_MAX_VIDEO_USERS,
+				stage_instances: stageInstances,
 				system_channel_id: guild.systemChannelId?.toString() ?? null,
 				system_channel_flags: guild.systemChannelFlags,
 				rules_channel_id: guild.rulesChannelId?.toString() ?? null,
 				disabled_operations: guild.disabledOperations,
 				member_count: guild.memberCount,
+				planned_join_waves_until: guild.plannedJoinWavesUntil?.toISOString() ?? null,
 				channels: channels.map((c) => ({
 					id: c.id.toString(),
 					name: c.name,
@@ -76,6 +98,9 @@ export class AdminGuildLookupService {
 					position: c.position,
 					parent_id: c.parentId?.toString() ?? null,
 					nsfw: c.isNsfw,
+					nsfw_override: c.nsfwOverride,
+					content_warning_level: c.contentWarningLevel as 0 | 1,
+					content_warning_text: c.contentWarningText,
 					url: c.url,
 				})),
 				roles: roles.map((r) => ({
@@ -86,6 +111,8 @@ export class AdminGuildLookupService {
 					permissions: r.permissions.toString(),
 					hoist: r.isHoisted,
 					mentionable: r.isMentionable,
+					icon: r.iconHash,
+					unicode_emoji: r.unicodeEmoji,
 				})),
 			},
 		};
@@ -94,10 +121,7 @@ export class AdminGuildLookupService {
 	async listUserGuilds(data: ListUserGuildsRequest) {
 		const {userRepository, guildRepository, gatewayService} = this.deps;
 		const userId = createUserID(data.user_id);
-		const user = await userRepository.findUnique(userId);
-		if (!user) {
-			throw new UnknownUserError();
-		}
+		await userRepository.findUniqueAssert(userId);
 		let guildIds = await userRepository.getUserGuildIds(userId);
 		guildIds.sort((a, b) => {
 			if (a < b) return -1;

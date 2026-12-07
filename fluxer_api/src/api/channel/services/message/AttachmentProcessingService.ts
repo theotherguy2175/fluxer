@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
-import {createAttachmentID, type UserID} from '@app/api/BrandedTypes';
+import {type ChannelID, createAttachmentID, type UserID} from '@app/api/BrandedTypes';
 import {Config} from '@app/api/Config';
 import type {AttachmentToProcess} from '@app/api/channel/AttachmentDTOs';
 import type {AttachmentUploadTraceRepository} from '@app/api/channel/repositories/message/AttachmentUploadTraceRepository';
-import {
-	getContentType,
-	isMediaFile,
-	makeAttachmentCdnKey,
-	validateAttachmentIds,
-} from '@app/api/channel/services/message/MessageHelpers';
+import {observeAttachmentStep} from '@app/api/channel/services/message/AttachmentMetrics';
+import {makeAttachmentCdnKey, validateAttachmentIds} from '@app/api/channel/services/message/MessageHelpers';
+import type {AttachmentUploadTraceByKeyRow} from '@app/api/database/types/AttachmentUploadTypes';
 import type {MessageAttachment} from '@app/api/database/types/MessageTypes';
 import {contentModerationService, type ModerationContext} from '@app/api/infrastructure/ContentModerationService';
 import type {
 	IMediaService,
+	MediaProxyIngestedObject,
 	MediaProxyMetadataResponse,
 	MediaProxyNsfwMode,
+	MediaProxyStrippedObject,
 } from '@app/api/infrastructure/IMediaService';
 import type {ISnowflakeService} from '@app/api/infrastructure/ISnowflakeService';
-import type {IStorageService, ProcessedStorageObjectMetadata} from '@app/api/infrastructure/IStorageService';
+import type {IStorageService} from '@app/api/infrastructure/IStorageService';
 import {hashFileSha256} from '@app/api/infrastructure/StorageObjectHelpers';
 import {Logger} from '@app/api/Logger';
 import type {Channel} from '@app/api/models/Channel';
@@ -33,22 +33,58 @@ import {InputValidationError} from '@fluxer/errors/src/domains/core/InputValidat
 import {ExplicitContentCannotBeSentError} from '@fluxer/errors/src/domains/moderation/ExplicitContentCannotBeSentError';
 import type {GuildMemberResponse} from '@fluxer/schema/src/domains/guild/GuildMemberSchemas';
 import type {GuildResponse} from '@fluxer/schema/src/domains/guild/GuildResponseSchemas';
-import {isSupportedMediaContentType} from '@pkgs/mime_utils/src/ContentTypeUtils';
+import {getContentTypeFromFilename, isSupportedMediaContentType} from '@pkgs/mime_utils/src/ContentTypeUtils';
 import type {IVirusScanService} from '@pkgs/virus_scan/src/IVirusScanService';
 import {temporaryFile} from 'tempy';
 
-const ATTACHMENT_PROCESSING_CONCURRENCY = 2;
+const ATTACHMENT_PROCESSING_CONCURRENCY = 5;
+const SLOW_ATTACHMENT_THRESHOLD_MS = 5000;
 const METADATA_PROBE_DEGRADED_CONTEXT = 'message_attachment';
+
+type AttachmentStepTimings = Record<string, number>;
+
+async function timeStep<T>(timings: AttachmentStepTimings, step: string, run: () => Promise<T>): Promise<T> {
+	const startedAt = performance.now();
+	try {
+		return await run();
+	} finally {
+		timings[step] = Math.round(performance.now() - startedAt);
+	}
+}
+
+interface ComputeAttachmentsParams {
+	message: Message;
+	attachments: Array<AttachmentToProcess>;
+	uploadUserId: UserID;
+	uploadChannelId?: ChannelID;
+	channel?: Channel;
+	guild?: GuildResponse | null;
+	member?: GuildMemberResponse | null;
+	nsfwMode: MediaProxyNsfwMode;
+}
+
+interface ComputedAttachments {
+	attachments: Array<MessageAttachment>;
+	hasVirusDetected: boolean;
+}
 
 interface ProcessAttachmentParams {
 	message: Message;
 	attachment: AttachmentToProcess;
 	index: number;
 	uploadUserId: UserID;
+	uploadChannelId?: ChannelID;
 	channel?: Channel;
 	guild?: GuildResponse | null;
 	member?: GuildMemberResponse | null;
 	nsfwMode: MediaProxyNsfwMode;
+	snapshotKeys: Array<string>;
+	localPaths: Array<string>;
+}
+
+interface AttachmentLocalSource {
+	path: string;
+	stripped: MediaProxyStrippedObject | null;
 }
 
 interface AttachmentCopyOperation {
@@ -61,11 +97,26 @@ interface AttachmentCopyOperation {
 
 interface ProcessedAttachment {
 	attachment: MessageAttachment;
+	uploadKey: string;
 	copyOperation: AttachmentCopyOperation;
+	localSource: AttachmentLocalSource | null;
+	uploadMode: string;
 	hasVirusDetected: boolean;
 	applyFinalObjectMetadata: boolean;
-	sourceLocalPath: string | null;
 	sniffedContentType: string | null;
+	timings: AttachmentStepTimings;
+}
+
+interface StoredAttachmentObject {
+	contentType: string;
+	contentLength: number;
+	contentHash: string;
+	width?: number;
+	height?: number;
+}
+
+async function removeLocalFile(localPath: string): Promise<void> {
+	await fs.promises.unlink(localPath).catch(() => undefined);
 }
 
 export class AttachmentProcessingService {
@@ -77,76 +128,77 @@ export class AttachmentProcessingService {
 		private snowflakeService: ISnowflakeService,
 	) {}
 
-	async computeAttachments(params: {
-		message: Message;
-		attachments: Array<AttachmentToProcess>;
-		uploadUserId: UserID;
-		channel?: Channel;
-		guild?: GuildResponse | null;
-		member?: GuildMemberResponse | null;
-		nsfwMode: MediaProxyNsfwMode;
-	}): Promise<{
-		attachments: Array<MessageAttachment>;
-		hasVirusDetected: boolean;
-	}> {
+	async computeAttachments(params: ComputeAttachmentsParams): Promise<ComputedAttachments> {
 		validateAttachmentIds(params.attachments.map((a) => ({id: BigInt(a.id)})));
-		const retainedLocalPaths: Array<string> = [];
-		let results: Array<ProcessedAttachment>;
-		let copyResults: Array<ProcessedStorageObjectMetadata | null>;
-		let hasVirusDetected: boolean;
+		const snapshotKeys: Array<string> = [];
+		const localPaths: Array<string> = [];
 		try {
-			results = await mapWithConcurrency(
-				params.attachments,
-				ATTACHMENT_PROCESSING_CONCURRENCY,
-				async (attachment, index) => {
-					const result = await this.processAttachment({
-						message: params.message,
-						attachment,
-						index,
-						uploadUserId: params.uploadUserId,
-						channel: params.channel,
-						guild: params.guild,
-						member: params.member,
-						nsfwMode: params.nsfwMode,
-					});
-					if (result.sourceLocalPath !== null) retainedLocalPaths.push(result.sourceLocalPath);
-					return result;
-				},
-			);
-			hasVirusDetected = results.some((result) => result.hasVirusDetected);
-			copyResults = hasVirusDetected
-				? []
-				: await mapWithConcurrency(results, ATTACHMENT_PROCESSING_CONCURRENCY, (result) =>
-						this.storageService.copyObjectWithMetadataStripping({
-							sourceBucket: result.copyOperation.sourceBucket,
-							sourceKey: result.copyOperation.sourceKey,
-							destinationBucket: result.copyOperation.destinationBucket,
-							destinationKey: result.copyOperation.destinationKey,
-							contentType: result.copyOperation.newContentType,
-							...(result.sourceLocalPath ? {sourceLocalPath: result.sourceLocalPath} : {}),
-						}),
-					);
+			return await this.processAndStoreAttachments({...params, snapshotKeys, localPaths});
 		} finally {
-			await Promise.all(retainedLocalPaths.map((localPath) => fs.promises.unlink(localPath).catch(() => undefined)));
+			for (const key of snapshotKeys) {
+				this.deleteUploadObject(Config.s3.buckets.uploads, key);
+			}
+			await Promise.all(localPaths.map(removeLocalFile));
 		}
+	}
+
+	private async processAndStoreAttachments(
+		params: ComputeAttachmentsParams & {snapshotKeys: Array<string>; localPaths: Array<string>},
+	): Promise<ComputedAttachments> {
+		const results = await mapWithConcurrency(
+			params.attachments,
+			ATTACHMENT_PROCESSING_CONCURRENCY,
+			(attachment, index) =>
+				this.processAttachment({
+					message: params.message,
+					attachment,
+					index,
+					uploadUserId: params.uploadUserId,
+					uploadChannelId: params.uploadChannelId,
+					channel: params.channel,
+					guild: params.guild,
+					member: params.member,
+					nsfwMode: params.nsfwMode,
+					snapshotKeys: params.snapshotKeys,
+					localPaths: params.localPaths,
+				}),
+		);
+		const hasVirusDetected = results.some((result) => result.hasVirusDetected);
 		if (hasVirusDetected) {
 			for (const result of results) {
-				this.deleteUploadObject(result.copyOperation.sourceBucket, result.copyOperation.sourceKey);
+				this.deleteUploadObject(Config.s3.buckets.uploads, result.uploadKey);
 			}
 			return {attachments: [], hasVirusDetected: true};
 		}
+		let copyResults: Array<StoredAttachmentObject | null>;
+		try {
+			copyResults = await mapWithConcurrency(results, ATTACHMENT_PROCESSING_CONCURRENCY, (result) =>
+				timeStep(result.timings, 'store', () =>
+					this.storeAttachmentObject(result.copyOperation, result.localSource, params.message),
+				),
+			);
+		} catch (error) {
+			if (error instanceof ContentBlockedError) {
+				for (const result of results) {
+					this.deleteUploadObject(Config.s3.buckets.uploads, result.uploadKey);
+					this.deleteUploadObject(result.copyOperation.destinationBucket, result.copyOperation.destinationKey);
+				}
+			}
+			throw error;
+		}
+		this.logStepTimings(params.message, results);
 		const bindingResults = await Promise.all(
 			results.map(async (result, index) => ({
 				index,
 				result,
 				bound: await this.attachmentUploadTraceRepository.bindAttachment(
-					result.copyOperation.sourceKey,
+					result.uploadKey,
 					result.attachment.attachment_id,
 				),
 			})),
 		);
 		for (const result of results) {
-			void this.deleteUploadObject(result.copyOperation.sourceBucket, result.copyOperation.sourceKey);
+			this.deleteUploadObject(Config.s3.buckets.uploads, result.uploadKey);
 		}
 		const unboundResult = bindingResults.find(({bound}) => bound === null);
 		if (unboundResult) {
@@ -177,12 +229,15 @@ export class AttachmentProcessingService {
 	}
 
 	private async processAttachment(params: ProcessAttachmentParams): Promise<ProcessedAttachment> {
-		const {message, attachment, index, nsfwMode} = params;
-		const pendingUpload = await this.attachmentUploadTraceRepository.getPendingUpload({
-			uploadKey: attachment.upload_filename,
-			userId: params.uploadUserId,
-			channelId: message.channelId,
-		});
+		const {message, attachment, index} = params;
+		const timings: AttachmentStepTimings = {};
+		const pendingUpload = await timeStep(timings, 'lookup', () =>
+			this.attachmentUploadTraceRepository.getPendingUpload({
+				uploadKey: attachment.upload_filename,
+				userId: params.uploadUserId,
+				channelId: params.uploadChannelId ?? message.channelId,
+			}),
+		);
 		if (!pendingUpload) {
 			throw InputValidationError.fromCode(
 				`attachments.${index}.upload_filename`,
@@ -190,16 +245,211 @@ export class AttachmentProcessingService {
 				{filename: attachment.filename},
 			);
 		}
-		const uploadedFile = await this.storageService.getObjectMetadata(
-			Config.s3.buckets.uploads,
-			attachment.upload_filename,
+		if (!this.virusScanService.enabled) {
+			const direct = await this.processWithoutSnapshot(params, pendingUpload, timings);
+			if (direct) {
+				return direct;
+			}
+		}
+		return this.processFromSnapshot(params, pendingUpload, timings);
+	}
+
+	private async processWithoutSnapshot(
+		params: ProcessAttachmentParams,
+		pendingUpload: AttachmentUploadTraceByKeyRow,
+		timings: AttachmentStepTimings,
+	): Promise<ProcessedAttachment | null> {
+		const {message, attachment, index, nsfwMode} = params;
+		const uploadKey = attachment.upload_filename;
+		const filenameContentType = pendingUpload.content_type ?? getContentTypeFromFilename(attachment.filename);
+		let sniffedContentType: string | null = null;
+		if (!isSupportedMediaContentType(filenameContentType)) {
+			const uploadedFile = await timeStep(timings, 'head', () =>
+				this.storageService.getObjectMetadata(Config.s3.buckets.uploads, uploadKey),
+			);
+			if (!uploadedFile) {
+				throw InputValidationError.fromCode(
+					`attachments.${index}.upload_filename`,
+					ValidationErrorCodes.FILE_NOT_FOUND,
+				);
+			}
+			sniffedContentType = await timeStep(timings, 'sniff', () =>
+				this.sniffAttachmentMediaType({index, uploadFilename: uploadKey, filename: attachment.filename}),
+			);
+			if (sniffedContentType === null) {
+				return this.processPlainFileWithoutSnapshot(params, pendingUpload, filenameContentType, timings);
+			}
+			this.logAttachmentTypeMismatch(params, uploadKey, filenameContentType, sniffedContentType);
+		}
+		const ingestPath = temporaryFile();
+		params.localPaths.push(ingestPath);
+		const ingested = await timeStep(timings, 'ingest', () =>
+			this.ingestAttachmentMedia({
+				index,
+				uploadFilename: uploadKey,
+				filename: attachment.filename,
+				nsfwMode,
+				sizeBytes: attachment.file_size,
+				outputPath: ingestPath,
+			}),
 		);
-		if (!uploadedFile) {
+		if (!ingested || !isSupportedMediaContentType(ingested.metadata.content_type)) {
+			await removeLocalFile(ingestPath);
+			return null;
+		}
+		const {metadata, stripped} = ingested;
+		let flags =
+			(attachment.flags ?? 0) & (MessageAttachmentFlags.IS_SPOILER | MessageAttachmentFlags.CONTAINS_EXPLICIT_MEDIA);
+		if (metadata.animated) {
+			flags |= MessageAttachmentFlags.IS_ANIMATED;
+		}
+		if (metadata.nsfw) {
+			flags |= MessageAttachmentFlags.CONTAINS_EXPLICIT_MEDIA;
+		}
+		const duration =
+			metadata.duration && metadata.duration > 0 ? Math.min(metadata.duration, MAX_MEDIA_DURATION_SECONDS) : null;
+		await timeStep(timings, 'moderation', () =>
+			this.scanContentModerationHash({
+				contentHash: metadata.content_hash,
+				bucket: Config.s3.buckets.uploads,
+				key: uploadKey,
+				message,
+			}),
+		);
+		const attachmentId = createAttachmentID(await this.snowflakeService.generate());
+		const waveform: string | null = attachment.waveform ?? null;
+		if (waveform && !metadata.content_type.startsWith('audio/')) {
+			throw InputValidationError.fromCode(
+				`attachments.${index}.upload_filename`,
+				ValidationErrorCodes.VOICE_MESSAGES_ATTACHMENT_MUST_BE_AUDIO,
+			);
+		}
+		return {
+			attachment: {
+				attachment_id: attachmentId,
+				filename: attachment.filename,
+				size: BigInt(metadata.size),
+				title: attachment.title ?? null,
+				description: attachment.description ?? null,
+				height: metadata.height ?? null,
+				width: metadata.width ?? null,
+				content_type: metadata.content_type,
+				content_hash: metadata.content_hash,
+				placeholder: metadata.placeholder ?? null,
+				flags,
+				duration: duration ?? attachment.duration ?? null,
+				nsfw: metadata.nsfw,
+				waveform,
+			},
+			uploadKey,
+			copyOperation: {
+				sourceBucket: Config.s3.buckets.uploads,
+				sourceKey: uploadKey,
+				destinationBucket: Config.s3.buckets.cdn,
+				destinationKey: makeAttachmentCdnKey(message.channelId, attachmentId, attachment.filename),
+				newContentType: metadata.content_type,
+			},
+			localSource: {path: ingestPath, stripped},
+			uploadMode: pendingUpload.upload_mode,
+			hasVirusDetected: false,
+			applyFinalObjectMetadata: true,
+			sniffedContentType,
+			timings,
+		};
+	}
+
+	private async processPlainFileWithoutSnapshot(
+		params: ProcessAttachmentParams,
+		pendingUpload: AttachmentUploadTraceByKeyRow,
+		contentType: string,
+		timings: AttachmentStepTimings,
+	): Promise<ProcessedAttachment> {
+		const {message, attachment, index} = params;
+		const uploadKey = attachment.upload_filename;
+		const localPath = temporaryFile();
+		params.localPaths.push(localPath);
+		await timeStep(timings, 'download', () =>
+			this.storageService.writeObjectToDisk(Config.s3.buckets.uploads, uploadKey, localPath),
+		);
+		const {size} = await fs.promises.stat(localPath);
+		await timeStep(timings, 'moderation', () =>
+			this.scanContentModerationWithLocalFile({
+				localPath,
+				bucket: Config.s3.buckets.uploads,
+				key: uploadKey,
+				message,
+			}),
+		);
+		const storeFromLocalFile = pendingUpload.upload_mode === 'presigned_singlepart';
+		if (!storeFromLocalFile) {
+			await removeLocalFile(localPath);
+		}
+		const attachmentId = createAttachmentID(await this.snowflakeService.generate());
+		const waveform: string | null = attachment.waveform ?? null;
+		if (waveform && !contentType.startsWith('audio/')) {
+			throw InputValidationError.fromCode(
+				`attachments.${index}.upload_filename`,
+				ValidationErrorCodes.VOICE_MESSAGES_ATTACHMENT_MUST_BE_AUDIO,
+			);
+		}
+		return {
+			attachment: {
+				attachment_id: attachmentId,
+				filename: attachment.filename,
+				size: BigInt(size),
+				title: attachment.title ?? null,
+				description: attachment.description ?? null,
+				height: null,
+				width: null,
+				content_type: contentType,
+				content_hash: null,
+				placeholder: null,
+				flags:
+					(attachment.flags ?? 0) &
+					(MessageAttachmentFlags.IS_SPOILER | MessageAttachmentFlags.CONTAINS_EXPLICIT_MEDIA),
+				duration: attachment.duration ?? null,
+				nsfw: null,
+				waveform,
+			},
+			uploadKey,
+			copyOperation: {
+				sourceBucket: Config.s3.buckets.uploads,
+				sourceKey: uploadKey,
+				destinationBucket: Config.s3.buckets.cdn,
+				destinationKey: makeAttachmentCdnKey(message.channelId, attachmentId, attachment.filename),
+				newContentType: contentType,
+			},
+			localSource: storeFromLocalFile ? {path: localPath, stripped: null} : null,
+			uploadMode: pendingUpload.upload_mode,
+			hasVirusDetected: false,
+			applyFinalObjectMetadata: false,
+			sniffedContentType: null,
+			timings,
+		};
+	}
+
+	private async processFromSnapshot(
+		params: ProcessAttachmentParams,
+		pendingUpload: AttachmentUploadTraceByKeyRow,
+		timings: AttachmentStepTimings,
+	): Promise<ProcessedAttachment> {
+		const {message, attachment, index, nsfwMode} = params;
+		const uploadKey = attachment.upload_filename;
+		const sourceKey =
+			pendingUpload.upload_mode === 'presigned_singlepart'
+				? await timeStep(timings, 'snapshot', () => this.snapshotUploadObject(uploadKey, params.snapshotKeys))
+				: uploadKey;
+		const uploadedFile = sourceKey
+			? await timeStep(timings, 'head', () =>
+					this.storageService.getObjectMetadata(Config.s3.buckets.uploads, sourceKey),
+				)
+			: null;
+		if (!sourceKey || !uploadedFile) {
 			throw InputValidationError.fromCode(`attachments.${index}.upload_filename`, ValidationErrorCodes.FILE_NOT_FOUND);
 		}
 		const attachmentId = createAttachmentID(await this.snowflakeService.generate());
 		const cdnKey = makeAttachmentCdnKey(message.channelId, attachmentId, attachment.filename);
-		let contentType = pendingUpload.content_type ?? getContentType(attachment.filename);
+		let contentType = pendingUpload.content_type ?? getContentTypeFromFilename(attachment.filename);
 		let size = BigInt(uploadedFile.contentLength);
 		const clientFlags =
 			(attachment.flags ?? 0) & (MessageAttachmentFlags.IS_SPOILER | MessageAttachmentFlags.CONTAINS_EXPLICIT_MEDIA);
@@ -214,39 +464,30 @@ export class AttachmentProcessingService {
 		let applyFinalObjectMetadata = false;
 		const clientDuration: number | null = attachment.duration ?? null;
 		const waveform: string | null = attachment.waveform ?? null;
-		const sniffedContentType = isMediaFile(contentType)
+		const sniffedContentType = isSupportedMediaContentType(contentType)
 			? null
-			: await this.sniffAttachmentMediaType({
-					index,
-					uploadFilename: attachment.upload_filename,
-					filename: attachment.filename,
-				});
+			: await timeStep(timings, 'sniff', () =>
+					this.sniffAttachmentMediaType({
+						index,
+						uploadFilename: sourceKey,
+						filename: attachment.filename,
+					}),
+				);
 		if (sniffedContentType !== null) {
-			Logger.warn(
-				{
-					surface: 'message_attachment',
-					userId: params.uploadUserId.toString(),
-					guildId: params.guild?.id ?? null,
-					channelId: message.channelId.toString(),
-					messageId: message.id.toString(),
-					attachmentId: attachmentId.toString(),
-					uploadKey: attachment.upload_filename,
-					filename: attachment.filename,
-					filenameContentType: contentType,
-					sniffedContentType,
-				},
-				'content_moderation.attachment_type_mismatch',
-			);
+			this.logAttachmentTypeMismatch(params, attachment.upload_filename, contentType, sniffedContentType, attachmentId);
 		}
-		const isMedia = isMediaFile(contentType) || sniffedContentType !== null;
+		const isMedia = isSupportedMediaContentType(contentType) || sniffedContentType !== null;
 		let metadata: MediaProxyMetadataResponse | null = null;
 		if (isMedia) {
-			metadata = await this.getAttachmentMediaMetadata({
-				index,
-				uploadFilename: attachment.upload_filename,
-				filename: attachment.filename,
-				nsfwMode,
-			});
+			metadata = await timeStep(timings, 'metadata', () =>
+				this.getAttachmentMediaMetadata({
+					index,
+					uploadFilename: sourceKey,
+					filename: attachment.filename,
+					nsfwMode,
+					sizeBytes: uploadedFile.contentLength,
+				}),
+			);
 			if (metadata) {
 				applyFinalObjectMetadata = true;
 				contentType = metadata.content_type;
@@ -266,69 +507,70 @@ export class AttachmentProcessingService {
 				nsfw = metadata.nsfw;
 			}
 		}
-		const needsLocalDownload =
-			this.virusScanService.enabled || metadata == null || isSupportedMediaContentType(contentType);
+		const needsLocalDownload = this.virusScanService.enabled || metadata == null;
 		let sourceLocalPath: string | null = null;
 		try {
 			if (needsLocalDownload) {
-				sourceLocalPath = temporaryFile();
-				await this.storageService.writeObjectToDisk(
-					Config.s3.buckets.uploads,
-					attachment.upload_filename,
-					sourceLocalPath,
+				const localPath = temporaryFile();
+				sourceLocalPath = localPath;
+				await timeStep(timings, 'download', () =>
+					this.storageService.writeObjectToDisk(Config.s3.buckets.uploads, sourceKey, localPath),
 				);
 			}
-			if (metadata) {
-				await this.scanContentModerationHash({
-					contentHash: metadata.content_hash,
-					bucket: Config.s3.buckets.uploads,
-					key: attachment.upload_filename,
-					message,
-				});
-			} else {
-				await this.scanContentModerationWithLocalFile({
-					localPath: sourceLocalPath,
-					bucket: Config.s3.buckets.uploads,
-					key: attachment.upload_filename,
-					message,
-				});
-			}
-			const scanResult = await this.scanMalware(sourceLocalPath);
+			const moderationMetadata = metadata;
+			const moderationLocalPath = sourceLocalPath;
+			await timeStep(timings, 'moderation', () =>
+				moderationMetadata
+					? this.scanContentModerationHash({
+							contentHash: moderationMetadata.content_hash,
+							bucket: Config.s3.buckets.uploads,
+							key: uploadKey,
+							message,
+						})
+					: this.scanContentModerationWithLocalFile({
+							localPath: moderationLocalPath,
+							bucket: Config.s3.buckets.uploads,
+							key: uploadKey,
+							message,
+						}),
+			);
+			const scanResult = await timeStep(timings, 'malware', () => this.scanMalware(moderationLocalPath));
+			const processedAttachment = {
+				attachment_id: attachmentId,
+				filename: attachment.filename,
+				size,
+				title: attachment.title ?? null,
+				description: attachment.description ?? null,
+				height,
+				width,
+				content_type: contentType,
+				content_hash: contentHash,
+				placeholder,
+				flags,
+				duration: duration ?? clientDuration,
+				nsfw,
+				waveform,
+			};
+			const copyOperation = {
+				sourceBucket: Config.s3.buckets.uploads,
+				sourceKey,
+				destinationBucket: Config.s3.buckets.cdn,
+				destinationKey: cdnKey,
+				newContentType: contentType,
+			};
 			if (scanResult.isVirusDetected) {
 				hasVirusDetected = true;
-				await this.storageService.deleteObject(Config.s3.buckets.uploads, attachment.upload_filename);
-				if (sourceLocalPath) {
-					await fs.promises.unlink(sourceLocalPath).catch(() => undefined);
-					sourceLocalPath = null;
-				}
+				await this.storageService.deleteObject(Config.s3.buckets.uploads, uploadKey);
 				return {
-					attachment: {
-						attachment_id: attachmentId,
-						filename: attachment.filename,
-						size,
-						title: attachment.title ?? null,
-						description: attachment.description ?? null,
-						height,
-						width,
-						content_type: contentType,
-						content_hash: contentHash,
-						placeholder,
-						flags,
-						duration: duration ?? clientDuration,
-						nsfw,
-						waveform,
-					},
-					copyOperation: {
-						sourceBucket: Config.s3.buckets.uploads,
-						sourceKey: attachment.upload_filename,
-						destinationBucket: Config.s3.buckets.cdn,
-						destinationKey: cdnKey,
-						newContentType: contentType,
-					},
+					attachment: processedAttachment,
+					uploadKey,
+					copyOperation,
+					localSource: null,
+					uploadMode: pendingUpload.upload_mode,
 					hasVirusDetected,
 					applyFinalObjectMetadata,
-					sourceLocalPath: null,
 					sniffedContentType,
+					timings,
 				};
 			}
 			const isAudio = contentType.startsWith('audio/');
@@ -338,42 +580,210 @@ export class AttachmentProcessingService {
 					ValidationErrorCodes.VOICE_MESSAGES_ATTACHMENT_MUST_BE_AUDIO,
 				);
 			}
-			const retainedLocalPath = sourceLocalPath;
-			sourceLocalPath = null;
 			return {
-				attachment: {
-					attachment_id: attachmentId,
-					filename: attachment.filename,
-					size,
-					title: attachment.title ?? null,
-					description: attachment.description ?? null,
-					height,
-					width,
-					content_type: contentType,
-					content_hash: contentHash,
-					placeholder,
-					flags,
-					duration: duration ?? clientDuration,
-					nsfw,
-					waveform,
-				},
-				copyOperation: {
-					sourceBucket: Config.s3.buckets.uploads,
-					sourceKey: attachment.upload_filename,
-					destinationBucket: Config.s3.buckets.cdn,
-					destinationKey: cdnKey,
-					newContentType: contentType,
-				},
+				attachment: processedAttachment,
+				uploadKey,
+				copyOperation,
+				localSource: null,
+				uploadMode: pendingUpload.upload_mode,
 				hasVirusDetected,
 				applyFinalObjectMetadata,
-				sourceLocalPath: retainedLocalPath,
 				sniffedContentType,
+				timings,
 			};
-		} catch (error) {
+		} finally {
 			if (sourceLocalPath) {
 				await fs.promises.unlink(sourceLocalPath).catch(() => undefined);
 			}
-			throw error;
+		}
+	}
+
+	private logAttachmentTypeMismatch(
+		params: ProcessAttachmentParams,
+		uploadKey: string,
+		filenameContentType: string,
+		sniffedContentType: string,
+		attachmentId?: bigint,
+	): void {
+		Logger.warn(
+			{
+				surface: 'message_attachment',
+				userId: params.uploadUserId.toString(),
+				guildId: params.guild?.id ?? null,
+				channelId: params.message.channelId.toString(),
+				messageId: params.message.id.toString(),
+				...(attachmentId === undefined ? {} : {attachmentId: attachmentId.toString()}),
+				uploadKey,
+				filename: params.attachment.filename,
+				filenameContentType,
+				sniffedContentType,
+			},
+			'content_moderation.attachment_type_mismatch',
+		);
+	}
+
+	private logStepTimings(message: Message, results: ReadonlyArray<ProcessedAttachment>): void {
+		for (const result of results) {
+			for (const [step, ms] of Object.entries(result.timings)) {
+				observeAttachmentStep(step, result.uploadMode, ms);
+			}
+			const totalMs = Object.values(result.timings).reduce((sum, ms) => sum + ms, 0);
+			const fields = {
+				channelId: message.channelId.toString(),
+				messageId: message.id.toString(),
+				attachmentId: result.attachment.attachment_id.toString(),
+				contentType: result.attachment.content_type,
+				size: result.attachment.size.toString(),
+				totalMs,
+				steps: result.timings,
+			};
+			if (totalMs >= SLOW_ATTACHMENT_THRESHOLD_MS) {
+				Logger.info(fields, 'Slow attachment processing');
+			} else {
+				Logger.debug(fields, 'Attachment processing timings');
+			}
+		}
+	}
+
+	private async snapshotUploadObject(uploadKey: string, snapshotKeys: Array<string>): Promise<string | null> {
+		const bucket = Config.s3.buckets.uploads;
+		if (!(await this.storageService.getObjectMetadata(bucket, uploadKey))) {
+			return null;
+		}
+		const snapshotKey = crypto.randomUUID();
+		snapshotKeys.push(snapshotKey);
+		await this.storageService.copyObject({
+			sourceBucket: bucket,
+			sourceKey: uploadKey,
+			destinationBucket: bucket,
+			destinationKey: snapshotKey,
+		});
+		return snapshotKey;
+	}
+
+	private async storeAttachmentObject(
+		operation: AttachmentCopyOperation,
+		localSource: AttachmentLocalSource | null,
+		message: Message,
+	): Promise<StoredAttachmentObject | null> {
+		if (localSource) {
+			try {
+				return await this.storeLocalAttachmentObject(operation, localSource, message);
+			} finally {
+				await removeLocalFile(localSource.path);
+			}
+		}
+		const {sourceBucket, sourceKey, destinationBucket, destinationKey, newContentType} = operation;
+		const copyOriginal = () =>
+			this.storageService.copyObject({sourceBucket, sourceKey, destinationBucket, destinationKey, newContentType});
+		if (!isSupportedMediaContentType(newContentType)) {
+			await copyOriginal();
+			return null;
+		}
+		const strippedPath = temporaryFile();
+		try {
+			const stripped = await this.mediaService.stripObjectMetadata(
+				{bucket: sourceBucket, key: sourceKey},
+				newContentType,
+				strippedPath,
+			);
+			if (!stripped) {
+				Logger.error(
+					{contentType: newContentType, sourceBucket, sourceKey},
+					'Failed to strip attachment media metadata',
+				);
+				await copyOriginal();
+				return null;
+			}
+			const [contentHash, {size: contentLength}] = await Promise.all([
+				hashFileSha256(strippedPath),
+				fs.promises.stat(strippedPath),
+			]);
+			contentModerationService.scanSha256(contentHash, this.moderationContext(message));
+			await this.storageService.uploadObjectFromFile({
+				bucket: destinationBucket,
+				key: destinationKey,
+				filePath: strippedPath,
+				contentType: stripped.contentType,
+				contentLength,
+			});
+			return {...stripped, contentLength, contentHash};
+		} finally {
+			await fs.promises.unlink(strippedPath).catch(() => undefined);
+		}
+	}
+
+	private async storeLocalAttachmentObject(
+		operation: AttachmentCopyOperation,
+		localSource: AttachmentLocalSource,
+		message: Message,
+	): Promise<StoredAttachmentObject | null> {
+		const {destinationBucket, destinationKey, newContentType} = operation;
+		const {path: filePath, stripped} = localSource;
+		if (!stripped) {
+			if (isSupportedMediaContentType(newContentType)) {
+				Logger.error(
+					{contentType: newContentType, sourceBucket: operation.sourceBucket, sourceKey: operation.sourceKey},
+					'Failed to strip attachment media metadata',
+				);
+			}
+			await this.storageService.uploadObjectFromFile({
+				bucket: destinationBucket,
+				key: destinationKey,
+				filePath,
+				contentType: newContentType,
+			});
+			return null;
+		}
+		const [contentHash, {size: contentLength}] = await Promise.all([
+			hashFileSha256(filePath),
+			fs.promises.stat(filePath),
+		]);
+		contentModerationService.scanSha256(contentHash, this.moderationContext(message));
+		await this.storageService.uploadObjectFromFile({
+			bucket: destinationBucket,
+			key: destinationKey,
+			filePath,
+			contentType: stripped.contentType,
+			contentLength,
+		});
+		return {...stripped, contentLength, contentHash};
+	}
+
+	private async ingestAttachmentMedia(params: {
+		index: number;
+		uploadFilename: string;
+		filename: string;
+		nsfwMode: MediaProxyNsfwMode;
+		sizeBytes: number;
+		outputPath: string;
+	}): Promise<MediaProxyIngestedObject | null> {
+		try {
+			return await this.mediaService.ingestUpload(
+				{
+					type: 'upload',
+					upload_filename: params.uploadFilename,
+					filename: params.filename,
+					nsfw: params.nsfwMode,
+				},
+				params.outputPath,
+				{sizeBytes: params.sizeBytes},
+			);
+		} catch (error) {
+			if (error instanceof ExplicitContentCannotBeSentError) {
+				throw error;
+			}
+			Logger.warn(
+				{
+					error,
+					context: METADATA_PROBE_DEGRADED_CONTEXT,
+					attachmentIndex: params.index,
+					uploadFilename: params.uploadFilename,
+					filename: params.filename,
+				},
+				'Attachment media ingest failed, processing it from a snapshot instead',
+			);
+			return null;
 		}
 	}
 
@@ -398,19 +808,80 @@ export class AttachmentProcessingService {
 		return null;
 	}
 
+	async screenStoredAttachment(params: {
+		attachment: MessageAttachment;
+		message: Message;
+		nsfwMode: MediaProxyNsfwMode;
+	}): Promise<MessageAttachment> {
+		const {attachment, message, nsfwMode} = params;
+		const bucket = Config.s3.buckets.cdn;
+		const key = makeAttachmentCdnKey(message.channelId, attachment.attachment_id, attachment.filename);
+		if (attachment.content_hash) {
+			await this.scanContentModerationHash({contentHash: attachment.content_hash, bucket, key, message});
+		} else {
+			await this.scanContentModerationWithLocalFile({localPath: null, bucket, key, message});
+		}
+		return this.classifyStoredMedia({attachment, bucket, key, nsfwMode});
+	}
+
+	async classifyStoredMedia(params: {
+		attachment: MessageAttachment;
+		bucket: string;
+		key: string;
+		nsfwMode: MediaProxyNsfwMode;
+	}): Promise<MessageAttachment> {
+		const {attachment, bucket, key, nsfwMode} = params;
+		if (!(await this.isExplicitStoredMedia({contentType: attachment.content_type, bucket, key, nsfwMode}))) {
+			return attachment;
+		}
+		return {
+			...attachment,
+			nsfw: true,
+			flags: attachment.flags | MessageAttachmentFlags.CONTAINS_EXPLICIT_MEDIA,
+		};
+	}
+
+	async isExplicitStoredMedia(params: {
+		contentType: string | null;
+		bucket: string;
+		key: string;
+		nsfwMode: MediaProxyNsfwMode;
+	}): Promise<boolean> {
+		const {contentType, bucket, key, nsfwMode} = params;
+		if (!contentType || !isSupportedMediaContentType(contentType)) {
+			return false;
+		}
+		let metadata: MediaProxyMetadataResponse | null;
+		try {
+			metadata = await this.mediaService.getMetadata({type: 's3', bucket, key, nsfw: nsfwMode});
+		} catch (error) {
+			if (error instanceof ExplicitContentCannotBeSentError) {
+				await this.storageService.deleteObject(bucket, key);
+				throw error;
+			}
+			Logger.warn({error, context: METADATA_PROBE_DEGRADED_CONTEXT, key}, 'Stored media probe failed');
+			return false;
+		}
+		return metadata?.nsfw === true;
+	}
+
 	private async getAttachmentMediaMetadata(params: {
 		index: number;
 		uploadFilename: string;
 		filename: string;
 		nsfwMode: MediaProxyNsfwMode;
+		sizeBytes: number;
 	}): Promise<MediaProxyMetadataResponse | null> {
 		try {
-			const metadata = await this.mediaService.getMetadata({
-				type: 'upload',
-				upload_filename: params.uploadFilename,
-				filename: params.filename,
-				nsfw: params.nsfwMode,
-			});
+			const metadata = await this.mediaService.getMetadata(
+				{
+					type: 'upload',
+					upload_filename: params.uploadFilename,
+					filename: params.filename,
+					nsfw: params.nsfwMode,
+				},
+				{sizeBytes: params.sizeBytes},
+			);
 			if (metadata) {
 				return metadata;
 			}
@@ -466,21 +937,24 @@ export class AttachmentProcessingService {
 		message: Message;
 	}): Promise<void> {
 		const {bucket, key, message} = params;
-		const modCtx: ModerationContext = {
-			userId: message.authorId ?? null,
-			guildId: null,
-			channelId: message.channelId,
-			messageId: message.id,
-			surface: 'message_attachment',
-		};
 		try {
-			contentModerationService.scanSha256(params.contentHash, modCtx);
+			contentModerationService.scanSha256(params.contentHash, this.moderationContext(message));
 		} catch (error) {
 			if (error instanceof ContentBlockedError) {
 				await this.storageService.deleteObject(bucket, key);
 			}
 			throw error;
 		}
+	}
+
+	private moderationContext(message: Message): ModerationContext {
+		return {
+			userId: message.authorId ?? null,
+			guildId: null,
+			channelId: message.channelId,
+			messageId: message.id,
+			surface: 'message_attachment',
+		};
 	}
 
 	private async scanMalware(localPath: string | null): Promise<{

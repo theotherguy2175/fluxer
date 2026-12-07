@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export const RECOVERY_KEY_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const RECOVERY_KEY_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const RECOVERY_KEY_BYTE_LENGTH = 20;
-export const RECOVERY_KEY_LENGTH = 32;
-export const RECOVERY_KEY_GROUP_SIZE = 4;
+const RECOVERY_KEY_LENGTH = 32;
+const RECOVERY_KEY_GROUP_SIZE = 4;
 export const RECOVERY_KEY_SEPARATOR = '-';
-export const RECOVERY_KEY_FORMATTED_LENGTH = RECOVERY_KEY_LENGTH + RECOVERY_KEY_LENGTH / RECOVERY_KEY_GROUP_SIZE - 1;
 
 const RECOVERY_KEY_ALIASES: Readonly<Record<string, string>> = {
 	O: '0',
@@ -21,7 +20,7 @@ function mapInputCharacter(character: string): string | null {
 	return mapped.length === 1 && RECOVERY_KEY_ALPHABET.includes(mapped) ? mapped : null;
 }
 
-export function encodeRecoveryKey(bytes: Uint8Array): string {
+function encodeRecoveryKey(bytes: Uint8Array): string {
 	if (bytes.length !== RECOVERY_KEY_BYTE_LENGTH) {
 		throw new Error(`Recovery key needs exactly ${RECOVERY_KEY_BYTE_LENGTH} bytes`);
 	}
@@ -40,7 +39,7 @@ export function encodeRecoveryKey(bytes: Uint8Array): string {
 	return output;
 }
 
-export function formatRecoveryKey(key: string): string {
+function formatRecoveryKey(key: string): string {
 	const groups: Array<string> = [];
 	for (let index = 0; index < key.length; index += RECOVERY_KEY_GROUP_SIZE) {
 		groups.push(key.slice(index, index + RECOVERY_KEY_GROUP_SIZE));
@@ -67,10 +66,6 @@ export function normalizeRecoveryKey(input: string): string | null {
 		normalized += mapped;
 	}
 	return normalized;
-}
-
-export function isValidRecoveryKey(input: string): boolean {
-	return normalizeRecoveryKey(input) !== null;
 }
 
 export function formatRecoveryKeyInput(input: string): string {

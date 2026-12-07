@@ -2,6 +2,7 @@
 
 import {GroupDMAvatar} from '@app/features/app/components/shared/GroupDMAvatar';
 import {SpoilerOverlay} from '@app/features/app/components/shared/SpoilerOverlay';
+import {ChannelIcon} from '@app/features/channel/components/ChannelIcon';
 import {Attachment} from '@app/features/channel/components/embeds/attachments/Attachment';
 import {AttachmentMosaic} from '@app/features/channel/components/embeds/attachments/AttachmentMosaic';
 import {Embed} from '@app/features/channel/components/embeds/ChannelEmbed';
@@ -15,7 +16,6 @@ import {useMessageViewContext} from '@app/features/channel/components/MessageVie
 import {ThemeEmbed} from '@app/features/channel/components/ThemeEmbed';
 import {TimestampWithTooltip} from '@app/features/channel/components/TimestampWithTooltip';
 import type {Channel} from '@app/features/channel/models/Channel';
-import * as ChannelUtils from '@app/features/channel/utils/ChannelUtils';
 import {useStickerAnimation} from '@app/features/emoji/hooks/useStickerAnimation';
 import Sticker from '@app/features/emoji/state/EmojiSticker';
 import {ExpressionInfoBottomSheet} from '@app/features/expressions/components/bottomsheets/ExpressionInfoBottomSheet';
@@ -41,11 +41,14 @@ import {canonicalizeMediaUrl, useSpoilerState} from '@app/features/messaging/uti
 import markupStyles from '@app/features/theme/styles/Markup.module.css';
 import messageStyles from '@app/features/theme/styles/Message.module.css';
 import * as ThemeUtils from '@app/features/theme/utils/ThemeUtils';
+import {MessageThreadChip} from '@app/features/threads/components/MessageThreadChip';
+import ThreadGuilds from '@app/features/threads/state/ThreadGuilds';
 import {StickerInlineMenuItems} from '@app/features/ui/action_menu/items/StickerContextMenuItems';
 import {MessageContextMenu} from '@app/features/ui/action_menu/MessageContextMenu';
 import * as ContextMenuCommands from '@app/features/ui/commands/ContextMenuCommands';
 import {Avatar} from '@app/features/ui/components/Avatar';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
+import {ArrowBendUpRightIcon, CaretRightIcon} from '@app/features/ui/icons/DirectionalIcons';
 import MobileLayout from '@app/features/ui/state/MobileLayout';
 import UserSettings from '@app/features/user/state/UserSettings';
 import * as AvatarUtils from '@app/features/user/utils/AvatarUtils';
@@ -57,7 +60,6 @@ import type {
 	MessageStickerItem,
 } from '@fluxer/schema/src/domains/message/MessageResponseSchemas';
 import {Trans, useLingui} from '@lingui/react/macro';
-import {ArrowBendUpRightIcon, CaretRightIcon, NotePencilIcon} from '@phosphor-icons/react';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
@@ -135,16 +137,6 @@ const ForwardedFromSource = observer(({message}: {message: Message}) => {
 	const renderChannelIcon = useCallback(() => {
 		if (!sourceChannel) return null;
 		const iconSize = 16;
-		if (sourceChannel.type === ChannelTypes.DM_PERSONAL_NOTES) {
-			return (
-				<NotePencilIcon
-					className={styles.forwardedSourceIcon}
-					weight="fill"
-					size={iconSize}
-					data-flx="channel.message-attachments.render-channel-icon.forwarded-source-icon"
-				/>
-			);
-		}
 		if (sourceChannel.type === ChannelTypes.DM && sourceUser) {
 			return (
 				<div
@@ -174,11 +166,14 @@ const ForwardedFromSource = observer(({message}: {message: Message}) => {
 				</div>
 			);
 		}
-		return ChannelUtils.getIcon(sourceChannel, {
-			className: styles.forwardedSourceIcon,
-			weight: 'bold',
-			size: iconSize,
-		});
+		return (
+			<ChannelIcon
+				channel={sourceChannel}
+				size="sm"
+				className={styles.forwardedSourceIcon}
+				data-flx="channel.message-attachments.render-channel-icon.forwarded-source-icon"
+			/>
+		);
 	}, [sourceChannel, sourceUser]);
 	if (!hasAccessToSource || !sourceChannel || !displayName || !message.messageReference) {
 		return null;
@@ -288,7 +283,7 @@ interface ForwardedMessageContentProps {
 	onDelete?: (bypassConfirm?: boolean) => void;
 }
 
-export const ForwardedMessageContent = observer(({message, snapshot, onDelete}: ForwardedMessageContentProps) => {
+const ForwardedMessageContent = observer(({message, snapshot, onDelete}: ForwardedMessageContentProps) => {
 	const {i18n} = useLingui();
 	const snapshotIndex = 0;
 	const snapshotEditedTimestamp = snapshot.edited_timestamp ? new Date(snapshot.edited_timestamp) : null;
@@ -401,7 +396,7 @@ export const ForwardedMessageContent = observer(({message, snapshot, onDelete}: 
 						})()}
 					</div>
 				)}
-				{snapshot.embeds && snapshot.embeds.length > 0 && UserSettings.getRenderEmbeds() && (
+				{snapshot.embeds && snapshot.embeds.length > 0 && UserSettings.renderEmbeds && (
 					<div
 						className={styles.attachmentsContainer}
 						data-flx="channel.message-attachments.forwarded-message-content.attachments-container--2"
@@ -705,7 +700,7 @@ export const MessageAttachments = observer(() => {
 					</>
 				);
 			})()}
-			{UserSettings.getRenderEmbeds() &&
+			{UserSettings.renderEmbeds &&
 				!message.suppressEmbeds &&
 				message.embeds.map((embed, index) => {
 					const embedKey = `${embed.id}-${index}`;
@@ -721,13 +716,16 @@ export const MessageAttachments = observer(() => {
 						/>
 					);
 				})}
-			{UserSettings.getRenderReactions() && reactions.length > 0 && (
+			{UserSettings.renderReactions && reactions.length > 0 && (
 				<MessageReactions
 					message={message}
 					isPreview={reactionsIsPreview}
 					onPopoutToggle={onPopoutToggle}
 					data-flx="channel.message-attachments.message-reactions"
 				/>
+			)}
+			{!isPreview && ThreadGuilds.anyActive && (
+				<MessageThreadChip message={message} data-flx="channel.message-attachments.message-thread-chip" />
 			)}
 		</>
 	);

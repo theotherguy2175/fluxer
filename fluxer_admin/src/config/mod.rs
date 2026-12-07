@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use fluxer_common::config::{
-    normalize_base_path, normalize_public_endpoint_from_env, read_bool_env, read_env,
-    read_first_env, trim_trailing_slash,
-};
+use fluxer_common::config::{EnvMap, normalize_base_path, trim_trailing_slash};
 
 const DEFAULT_ADMIN_OAUTH_CLIENT_ID: &str = "1234567890123456789";
+const STORAGE_BACKEND_ENV: &str = "FLUXER_STORAGE_BACKEND";
+const STORAGE_BACKEND_S3: &str = "s3";
+const STORAGE_BACKEND_FILESYSTEM: &str = "filesystem";
 
 #[derive(Clone, Debug)]
 pub struct AdminConfig {
-    pub env: RuntimeEnv,
     pub host: String,
     pub port: u16,
     pub secret_key_base: String,
     pub base_path: String,
     pub api_endpoint: String,
+    pub api_public_endpoint: String,
     pub media_endpoint: String,
     pub static_cdn_endpoint: String,
+    pub reports_bucket_origins: Vec<String>,
     pub admin_endpoint: String,
     pub web_app_endpoint: String,
     pub oauth_client_id: String,
@@ -24,7 +25,19 @@ pub struct AdminConfig {
     pub oauth_redirect_uri: String,
     pub build_version: String,
     pub self_hosted: bool,
+    pub update_state_path: Option<String>,
     pub proxy: ProxyConfig,
+    pub sso: Option<SsoConfig>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SsoConfig {
+    pub issuer: String,
+    pub client_id: String,
+    pub client_secret: String,
+    pub redirect_uri: String,
+    pub display_name: Option<String>,
+    pub only: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -33,81 +46,71 @@ pub struct ProxyConfig {
     pub client_ip_header_name: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RuntimeEnv {
-    Development,
-    Production,
-    Test,
-}
-
 impl AdminConfig {
-    pub fn from_env() -> anyhow::Result<Self> {
-        let base_path = normalize_base_path(&read_env("FLUXER_ADMIN_BASE_PATH", ""));
-        let admin_endpoint = normalize_public_endpoint_from_env(&trim_trailing_slash(&read_env(
-            "FLUXER_ADMIN_ENDPOINT",
-            "https://admin.fluxer.app",
-        )));
-        let oauth_redirect_uri = normalize_public_endpoint_from_env(&read_env(
+    pub fn from_env(env: &EnvMap) -> anyhow::Result<Self> {
+        let base_path = normalize_base_path(&env.read("FLUXER_ADMIN_BASE_PATH", ""));
+        let admin_endpoint = env.normalize_public_endpoint(&trim_trailing_slash(
+            &env.read("FLUXER_ADMIN_ENDPOINT", "https://admin.fluxer.app"),
+        ))?;
+        let oauth_redirect_uri = env.normalize_public_endpoint(&env.read(
             "FLUXER_ADMIN_OAUTH_REDIRECT_URI",
             &format!("{admin_endpoint}/oauth2_callback"),
-        ));
-        let secret_key_base = read_env("FLUXER_ADMIN_SECRET_KEY_BASE", "");
+        ))?;
+        let sso = sso_config_from_env(env, &admin_endpoint)?;
+        let secret_key_base = env.read("FLUXER_ADMIN_SECRET_KEY_BASE", "");
         anyhow::ensure!(
             !secret_key_base.trim().is_empty(),
             "FLUXER_ADMIN_SECRET_KEY_BASE is required"
         );
 
         Ok(Self {
-            env: RuntimeEnv::from_env_value(&read_env("FLUXER_ENV", "development")),
-            host: read_env("FLUXER_ADMIN_HOST", "0.0.0.0"),
-            port: read_env("FLUXER_ADMIN_PORT", "3020")
+            host: env.read("FLUXER_ADMIN_HOST", "0.0.0.0"),
+            port: env
+                .read("FLUXER_ADMIN_PORT", "3020")
                 .parse()
                 .unwrap_or(3020),
             secret_key_base,
             base_path,
-            api_endpoint: trim_trailing_slash(&read_env(
-                "FLUXER_API_ENDPOINT",
-                "https://api.fluxer.app",
-            )),
-            media_endpoint: normalize_public_endpoint_from_env(&trim_trailing_slash(&read_env(
-                "FLUXER_MEDIA_ENDPOINT",
-                "https://media.fluxer.app",
-            ))),
-            static_cdn_endpoint: normalize_public_endpoint_from_env(&trim_trailing_slash(
-                &read_env("FLUXER_STATIC_CDN_ENDPOINT", ""),
-            )),
+            api_endpoint: trim_trailing_slash(
+                &env.read("FLUXER_API_ENDPOINT", "https://api.fluxer.app"),
+            ),
+            api_public_endpoint: env.normalize_public_endpoint(&trim_trailing_slash(
+                &env.read("FLUXER_API_PUBLIC_ENDPOINT", ""),
+            ))?,
+            media_endpoint: env.normalize_public_endpoint(&trim_trailing_slash(
+                &env.read("FLUXER_MEDIA_ENDPOINT", "https://media.fluxer.app"),
+            ))?,
+            static_cdn_endpoint: env.normalize_public_endpoint(&trim_trailing_slash(
+                &env.read("FLUXER_STATIC_CDN_ENDPOINT", ""),
+            ))?,
+            reports_bucket_origins: reports_bucket_origins_from_env(env)?,
 
             admin_endpoint,
-            web_app_endpoint: normalize_public_endpoint_from_env(&trim_trailing_slash(&read_env(
-                "FLUXER_APP_ENDPOINT",
-                "https://app.fluxer.app",
-            ))),
-            oauth_client_id: read_env(
+            web_app_endpoint: env.normalize_public_endpoint(&trim_trailing_slash(
+                &env.read("FLUXER_APP_ENDPOINT", "https://app.fluxer.app"),
+            ))?,
+            oauth_client_id: env.read(
                 "FLUXER_ADMIN_OAUTH_CLIENT_ID",
                 DEFAULT_ADMIN_OAUTH_CLIENT_ID,
             ),
-            oauth_client_secret: read_env("FLUXER_ADMIN_OAUTH_CLIENT_SECRET", ""),
+            oauth_client_secret: env.read("FLUXER_ADMIN_OAUTH_CLIENT_SECRET", ""),
             oauth_redirect_uri,
-            build_version: read_first_env(
+            build_version: env.read_first(
                 &["BUILD_VERSION", "FLUXER_BUILD_VERSION"],
                 env!("CARGO_PKG_VERSION"),
             ),
-            self_hosted: read_bool_env("FLUXER_SELF_HOSTED", false),
+            self_hosted: env.read_bool("FLUXER_SELF_HOSTED", false),
+            update_state_path: Some(env.read("FLUXER_UPDATE_STATE_PATH", ""))
+                .filter(|path| !path.trim().is_empty()),
             proxy: ProxyConfig {
-                trust_client_ip_header: read_bool_env("FLUXER_TRUST_CLIENT_IP_HEADER", false),
-                client_ip_header_name: read_env("FLUXER_CLIENT_IP_HEADER_NAME", "x-forwarded-for")
+                trust_client_ip_header: env.read_bool("FLUXER_TRUST_CLIENT_IP_HEADER", false),
+                client_ip_header_name: env
+                    .read("FLUXER_CLIENT_IP_HEADER_NAME", "x-forwarded-for")
                     .trim()
                     .to_ascii_lowercase(),
             },
+            sso,
         })
-    }
-
-    pub fn is_dev(&self) -> bool {
-        self.env == RuntimeEnv::Development
-    }
-
-    pub fn is_production(&self) -> bool {
-        self.env == RuntimeEnv::Production
     }
 
     pub fn secure_cookies(&self) -> bool {
@@ -115,257 +118,258 @@ impl AdminConfig {
     }
 
     pub fn admin_origin(&self) -> Option<String> {
-        let origin = url::Url::parse(&self.admin_endpoint).ok()?.origin();
-        origin.is_tuple().then(|| origin.ascii_serialization())
+        endpoint_origin(&self.admin_endpoint)
+    }
+
+    pub fn image_origins(&self) -> Vec<String> {
+        let api = if self.api_public_endpoint.is_empty() {
+            &self.api_endpoint
+        } else {
+            &self.api_public_endpoint
+        };
+        let mut origins = Vec::new();
+        for origin in [
+            &self.static_cdn_endpoint,
+            &self.media_endpoint,
+            &self.web_app_endpoint,
+            api,
+        ]
+        .into_iter()
+        .chain(&self.reports_bucket_origins)
+        .filter_map(|endpoint| endpoint_origin(endpoint))
+        {
+            if !origins.contains(&origin) {
+                origins.push(origin);
+            }
+        }
+        origins
+    }
+
+    pub fn shows_image(&self, image_url: &str) -> bool {
+        let Ok(url) = url::Url::parse(image_url) else {
+            return image_url.starts_with('/') && !image_url.starts_with("//");
+        };
+        if matches!(url.scheme(), "data" | "blob") {
+            return true;
+        }
+        let origin = url.origin();
+        if !origin.is_tuple() {
+            return false;
+        }
+        let origin = origin.ascii_serialization();
+        self.admin_origin().as_ref() == Some(&origin) || self.image_origins().contains(&origin)
     }
 }
 
-impl RuntimeEnv {
-    pub(crate) fn from_env_value(value: &str) -> Self {
-        match value {
-            "production" => Self::Production,
-            "test" => Self::Test,
-            _ => Self::Development,
-        }
+fn sso_config_from_env(env: &EnvMap, admin_endpoint: &str) -> anyhow::Result<Option<SsoConfig>> {
+    let issuer = env
+        .value("FLUXER_ADMIN_SSO_ISSUER")
+        .map(|value| trim_trailing_slash(value.trim()));
+    let client_id = env.value("FLUXER_ADMIN_SSO_CLIENT_ID");
+    let client_secret = env.value("FLUXER_ADMIN_SSO_CLIENT_SECRET");
+    let only = env.read_bool("FLUXER_ADMIN_SSO_ONLY", false);
+    let (issuer, client_id, client_secret) = match (issuer, client_id, client_secret) {
+        (Some(issuer), Some(client_id), Some(client_secret)) => (issuer, client_id, client_secret),
+        (None, None, None) if only => anyhow::bail!(
+            "FLUXER_ADMIN_SSO_ONLY needs FLUXER_ADMIN_SSO_ISSUER, FLUXER_ADMIN_SSO_CLIENT_ID and FLUXER_ADMIN_SSO_CLIENT_SECRET"
+        ),
+        (None, None, None) => return Ok(None),
+        _ => anyhow::bail!(
+            "set FLUXER_ADMIN_SSO_ISSUER, FLUXER_ADMIN_SSO_CLIENT_ID and FLUXER_ADMIN_SSO_CLIENT_SECRET together, or none of them"
+        ),
+    };
+    crate::sso::validate_issuer_url(&issuer)?;
+    let redirect_uri = env.normalize_public_endpoint(&env.read(
+        "FLUXER_ADMIN_SSO_REDIRECT_URI",
+        &format!("{admin_endpoint}/sso/callback"),
+    ))?;
+    Ok(Some(SsoConfig {
+        issuer,
+        client_id: client_id.trim().to_owned(),
+        client_secret,
+        redirect_uri,
+        display_name: env
+            .value("FLUXER_ADMIN_SSO_DISPLAY_NAME")
+            .map(|value| value.trim().to_owned()),
+        only,
+    }))
+}
+
+fn endpoint_origin(endpoint: &str) -> Option<String> {
+    let origin = url::Url::parse(endpoint).ok()?.origin();
+    origin.is_tuple().then(|| origin.ascii_serialization())
+}
+
+fn reports_bucket_origins_from_env(env: &EnvMap) -> anyhow::Result<Vec<String>> {
+    match env.read(STORAGE_BACKEND_ENV, STORAGE_BACKEND_S3).trim() {
+        STORAGE_BACKEND_S3 => {}
+        STORAGE_BACKEND_FILESYSTEM => return Ok(Vec::new()),
+        other => anyhow::bail!(
+            "{STORAGE_BACKEND_ENV} is {other:?}, use {STORAGE_BACKEND_S3} or {STORAGE_BACKEND_FILESYSTEM}"
+        ),
     }
+    let primary = store_reports_origin(
+        env,
+        "FLUXER_S3",
+        env.read("FLUXER_S3_BUCKET_UPLOADS", "fluxer-uploads"),
+        env.read("FLUXER_S3_BUCKET_REPORTS", "fluxer-reports"),
+    )?;
+    let fallback_map = env.read("FLUXER_S3_FALLBACK_BUCKET_MAP", "");
+    let fallback = match (
+        bucket_map_entry(&fallback_map, "uploads"),
+        bucket_map_entry(&fallback_map, "reports"),
+    ) {
+        (Some(uploads), Some(reports)) => {
+            store_reports_origin(env, "FLUXER_S3_FALLBACK", uploads, reports)?
+        }
+        _ => None,
+    };
+    let mut origins: Vec<String> = primary.into_iter().collect();
+    origins.extend(fallback.filter(|origin| !origins.contains(origin)));
+    Ok(origins)
+}
+
+fn store_reports_origin(
+    env: &EnvMap,
+    prefix: &str,
+    uploads_bucket: String,
+    reports_bucket: String,
+) -> anyhow::Result<Option<String>> {
+    let public_endpoint = env
+        .value(&format!("{prefix}_PUBLIC_ENDPOINT"))
+        .map(|value| env.normalize_public_endpoint(value.trim()))
+        .transpose()?;
+    let endpoint = env.value(&format!("{prefix}_ENDPOINT"));
+    Ok(presign_endpoint(
+        public_endpoint.as_deref(),
+        endpoint.as_deref(),
+        &uploads_bucket,
+    )
+    .and_then(|endpoint| {
+        bucket_origin(
+            &endpoint,
+            env.read_bool(&format!("{prefix}_FORCE_PATH_STYLE"), false),
+            &reports_bucket,
+        )
+    }))
+}
+
+fn bucket_map_entry(map: &str, kind: &str) -> Option<String> {
+    map.split(',').find_map(|entry| {
+        let (key, bucket) = entry.split_once('=')?;
+        let bucket = bucket.trim();
+        (key.trim() == kind && !bucket.is_empty()).then(|| bucket.to_owned())
+    })
+}
+
+fn presign_endpoint(
+    public_endpoint: Option<&str>,
+    endpoint: Option<&str>,
+    uploads_bucket: &str,
+) -> Option<url::Url> {
+    let Some(public_endpoint) = public_endpoint else {
+        return url::Url::parse(endpoint?.trim()).ok();
+    };
+    let mut parsed = url::Url::parse(public_endpoint).ok()?;
+    let host = parsed.host_str()?.to_owned();
+    if let Some(shared_host) = host.strip_prefix(&format!("{uploads_bucket}.")) {
+        parsed.set_host(Some(shared_host)).ok()?;
+    }
+    Some(parsed)
+}
+
+fn bucket_origin(endpoint: &url::Url, force_path_style: bool, bucket: &str) -> Option<String> {
+    if !matches!(endpoint.scheme(), "http" | "https") {
+        return None;
+    }
+    let path_style = force_path_style
+        || !matches!(endpoint.host(), Some(url::Host::Domain(_)))
+        || !is_virtual_hostable_bucket(bucket, endpoint.scheme() == "http");
+    if path_style {
+        return Some(endpoint.origin().ascii_serialization());
+    }
+    let mut virtual_host = endpoint.clone();
+    virtual_host
+        .set_host(Some(&format!("{bucket}.{}", endpoint.host_str()?)))
+        .ok()?;
+    Some(virtual_host.origin().ascii_serialization())
+}
+
+fn is_virtual_hostable_bucket(bucket: &str, allow_dots: bool) -> bool {
+    if allow_dots && bucket.contains('.') {
+        return bucket
+            .split('.')
+            .all(|label| is_virtual_hostable_bucket(label, false));
+    }
+    (3..=63).contains(&bucket.len())
+        && bucket
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !bucket.starts_with('-')
+        && !bucket.ends_with('-')
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::env;
-    use std::sync::Mutex;
 
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
+    fn config(storage_backend: &str) -> anyhow::Result<AdminConfig> {
+        config_with(&[("FLUXER_STORAGE_BACKEND", storage_backend)])
+    }
 
-    const MANAGED_ENV: [&str; 10] = [
-        "FLUXER_ENV",
-        "FLUXER_ADMIN_HOST",
-        "FLUXER_ADMIN_PORT",
-        "FLUXER_ADMIN_ENDPOINT",
-        "FLUXER_ADMIN_OAUTH_CLIENT_ID",
-        "FLUXER_ADMIN_OAUTH_REDIRECT_URI",
-        "FLUXER_APP_ENDPOINT",
-        "FLUXER_MEDIA_ENDPOINT",
-        "FLUXER_STATIC_CDN_ENDPOINT",
-        "FLUXER_BASE_DOMAIN",
-    ];
-
-    fn config_from_env(vars: &[(&str, &str)]) -> AdminConfig {
-        let _guard = ENV_LOCK.lock().unwrap();
-        for name in MANAGED_ENV {
-            unsafe { env::remove_var(name) };
-        }
-        unsafe { env::remove_var("FLUXER_PUBLIC_PORT") };
-        unsafe { env::remove_var("FLUXER_PUBLIC_ORIGIN") };
-        unsafe { env::set_var("FLUXER_ADMIN_SECRET_KEY_BASE", "test-secret") };
-        for (name, value) in vars {
-            unsafe { env::set_var(name, value) };
-        }
-        let config = AdminConfig::from_env().expect("config loads with a secret");
-        for (name, _) in vars {
-            unsafe { env::remove_var(name) };
-        }
-        config
+    fn config_with(pairs: &[(&str, &str)]) -> anyhow::Result<AdminConfig> {
+        AdminConfig::from_env(&EnvMap::from_pairs(
+            [("FLUXER_ADMIN_SECRET_KEY_BASE", "secret")]
+                .into_iter()
+                .chain(pairs.iter().copied()),
+        ))
     }
 
     #[test]
-    fn normalize_base_path_strips_trailing_slashes() {
-        assert_eq!(normalize_base_path("admin/"), "/admin");
-        assert_eq!(normalize_base_path("admin///"), "/admin");
-    }
-
-    #[test]
-    fn normalize_base_path_adds_leading_slash() {
-        assert_eq!(normalize_base_path("admin"), "/admin");
-    }
-
-    #[test]
-    fn normalize_base_path_empty_stays_empty() {
-        assert_eq!(normalize_base_path(""), "");
-        assert_eq!(normalize_base_path("   "), "");
-        assert_eq!(normalize_base_path("/"), "");
-    }
-
-    #[test]
-    fn normalize_base_path_preserves_inner() {
-        assert_eq!(normalize_base_path("/foo/bar/"), "/foo/bar");
-    }
-
-    #[test]
-    fn trim_trailing_slash_removes_trailing() {
-        assert_eq!(
-            trim_trailing_slash("https://example.com/"),
-            "https://example.com"
+    fn filesystem_storage_leaves_the_reports_bucket_out_of_the_image_sources() {
+        let s3 = config("").unwrap();
+        assert!(s3.reports_bucket_origins.is_empty());
+        let filesystem = config_with(&[
+            ("FLUXER_STORAGE_BACKEND", "filesystem"),
+            ("FLUXER_S3_ENDPOINT", "https://objects.example.test"),
+        ])
+        .unwrap();
+        assert!(filesystem.reports_bucket_origins.is_empty());
+        assert!(
+            !filesystem
+                .image_origins()
+                .iter()
+                .any(|origin| origin.contains("objects.example.test"))
         );
-        assert_eq!(
-            trim_trailing_slash("https://example.com"),
-            "https://example.com"
-        );
+        assert!(config("seaweed").is_err());
     }
 
     #[test]
-    fn trim_trailing_slash_empty_string() {
-        assert_eq!(trim_trailing_slash(""), "");
-        assert_eq!(trim_trailing_slash("/"), "");
-    }
-
-    #[test]
-    fn runtime_env_from_env_value() {
-        assert_eq!(
-            RuntimeEnv::from_env_value("production"),
-            RuntimeEnv::Production
-        );
-        assert_eq!(RuntimeEnv::from_env_value("test"), RuntimeEnv::Test);
-        assert_eq!(
-            RuntimeEnv::from_env_value("development"),
-            RuntimeEnv::Development
-        );
-        assert_eq!(
-            RuntimeEnv::from_env_value("anything"),
-            RuntimeEnv::Development
-        );
-    }
-
-    #[test]
-    fn is_production_returns_true_for_production() {
-        let config = AdminConfig {
-            env: RuntimeEnv::Production,
-            host: String::new(),
-            port: 3020,
-            secret_key_base: String::new(),
-            base_path: String::new(),
-            api_endpoint: String::new(),
-            media_endpoint: String::new(),
-            static_cdn_endpoint: String::new(),
-
-            admin_endpoint: String::new(),
-            web_app_endpoint: String::new(),
-            oauth_client_id: String::new(),
-            oauth_client_secret: String::new(),
-            oauth_redirect_uri: String::new(),
-            build_version: String::new(),
-            self_hosted: false,
-            proxy: ProxyConfig {
-                trust_client_ip_header: false,
-                client_ip_header_name: String::new(),
-            },
-        };
-        assert!(config.is_production());
-        assert!(!config.is_dev());
-    }
-
-    #[test]
-    fn is_dev_returns_true_for_development() {
-        let config = AdminConfig {
-            env: RuntimeEnv::Development,
-            host: String::new(),
-            port: 3020,
-            secret_key_base: String::new(),
-            base_path: String::new(),
-            api_endpoint: String::new(),
-            media_endpoint: String::new(),
-            static_cdn_endpoint: String::new(),
-
-            admin_endpoint: String::new(),
-            web_app_endpoint: String::new(),
-            oauth_client_id: String::new(),
-            oauth_client_secret: String::new(),
-            oauth_redirect_uri: String::new(),
-            build_version: String::new(),
-            self_hosted: false,
-            proxy: ProxyConfig {
-                trust_client_ip_header: false,
-                client_ip_header_name: String::new(),
-            },
-        };
-        assert!(config.is_dev());
-        assert!(!config.is_production());
-    }
-
-    #[test]
-    fn from_env_uses_defaults() {
-        let config = config_from_env(&[]);
-        assert_eq!(config.env, RuntimeEnv::Development);
-        assert_eq!(config.host, "0.0.0.0");
-        assert_eq!(config.port, 3020);
-        assert_eq!(config.oauth_client_id, DEFAULT_ADMIN_OAUTH_CLIENT_ID);
-        assert_eq!(
-            config.oauth_redirect_uri,
-            "https://admin.fluxer.app/oauth2_callback"
-        );
-    }
-
-    #[test]
-    fn a_non_default_public_port_reaches_the_public_endpoints() {
-        let config = config_from_env(&[
-            ("FLUXER_BASE_DOMAIN", "fluxer.example"),
-            ("FLUXER_PUBLIC_PORT", "19080"),
-            ("FLUXER_ADMIN_ENDPOINT", "http://fluxer.example/admin"),
-            ("FLUXER_APP_ENDPOINT", "http://fluxer.example"),
-            ("FLUXER_MEDIA_ENDPOINT", "http://fluxer.example/media"),
-            ("FLUXER_STATIC_CDN_ENDPOINT", "https://cdn.example.net"),
+    fn both_stores_reports_buckets_are_image_sources() {
+        let config = config_with(&[
+            ("FLUXER_S3_ENDPOINT", "https://objects-a.example.test"),
+            ("FLUXER_S3_BUCKET_REPORTS", "reports-a"),
             (
-                "FLUXER_ADMIN_OAUTH_REDIRECT_URI",
-                "http://fluxer.example/admin/oauth2_callback",
+                "FLUXER_S3_FALLBACK_ENDPOINT",
+                "https://objects-b.example.test",
             ),
-        ]);
-
-        assert_eq!(config.admin_endpoint, "http://fluxer.example:19080/admin");
-        assert_eq!(config.media_endpoint, "http://fluxer.example:19080/media");
-        assert_eq!(config.web_app_endpoint, "http://fluxer.example:19080");
-        assert_eq!(config.static_cdn_endpoint, "https://cdn.example.net");
-        assert_eq!(
-            config.oauth_redirect_uri,
-            format!("{}/oauth2_callback", config.admin_endpoint)
-        );
-    }
-
-    #[test]
-    fn a_default_public_port_leaves_the_public_endpoints_alone() {
-        let config = config_from_env(&[
-            ("FLUXER_BASE_DOMAIN", "fluxer.example"),
-            ("FLUXER_PUBLIC_PORT", "443"),
-            ("FLUXER_ADMIN_ENDPOINT", "https://fluxer.example/admin"),
-            ("FLUXER_APP_ENDPOINT", "https://fluxer.example"),
-            ("FLUXER_MEDIA_ENDPOINT", "https://fluxer.example/media"),
-            ("FLUXER_STATIC_CDN_ENDPOINT", "https://fluxer.example"),
+            ("FLUXER_S3_FALLBACK_FORCE_PATH_STYLE", "true"),
             (
-                "FLUXER_ADMIN_OAUTH_REDIRECT_URI",
-                "https://fluxer.example/admin/oauth2_callback",
+                "FLUXER_S3_FALLBACK_BUCKET_MAP",
+                "cdn=media-b,uploads=uploads-b,reports=reports-b",
             ),
-        ]);
-
-        assert_eq!(config.admin_endpoint, "https://fluxer.example/admin");
-        assert_eq!(config.media_endpoint, "https://fluxer.example/media");
-        assert_eq!(config.web_app_endpoint, "https://fluxer.example");
-        assert_eq!(config.static_cdn_endpoint, "https://fluxer.example");
+        ])
+        .unwrap();
         assert_eq!(
-            config.oauth_redirect_uri,
-            "https://fluxer.example/admin/oauth2_callback"
+            config.reports_bucket_origins,
+            [
+                "https://reports-a.objects-a.example.test",
+                "https://objects-b.example.test",
+            ]
         );
-    }
-
-    #[test]
-    fn the_oauth_redirect_uri_matches_the_api_derived_admin_endpoint() {
-        let config = config_from_env(&[
-            ("FLUXER_BASE_DOMAIN", "fluxer.example"),
-            ("FLUXER_PUBLIC_PORT", "19080"),
-            ("FLUXER_ADMIN_ENDPOINT", "http://fluxer.example/admin"),
-            (
-                "FLUXER_ADMIN_OAUTH_REDIRECT_URI",
-                "http://fluxer.example/admin/oauth2_callback",
-            ),
-        ]);
-
-        let api_admin_endpoint = fluxer_common::config::normalize_public_endpoint(
-            "http://fluxer.example/admin",
-            "fluxer.example",
-            Some(19080),
-        );
-        assert_eq!(
-            config.oauth_redirect_uri,
-            format!("{api_admin_endpoint}/oauth2_callback")
-        );
+        let origins = config.image_origins();
+        for origin in &config.reports_bucket_origins {
+            assert!(origins.contains(origin));
+        }
     }
 }

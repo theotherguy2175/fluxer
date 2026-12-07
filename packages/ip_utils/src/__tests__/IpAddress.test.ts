@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
+	canonicalizeIpAddress,
 	getIpNetworkKey,
 	getSameIpDecisionKey,
 	getSubnet,
 	isLoopbackIpAddress,
 	isPublicIpAddress,
-	isSameIpDecisionMatch,
 	isValidIp,
 	maskIpForDisplay,
 	normalizeIpString,
@@ -89,6 +89,21 @@ describe('parseIpAddress', () => {
 	it('returns null for invalid values', () => {
 		expect(parseIpAddress('not-an-ip')).toBeNull();
 		expect(parseIpAddress('')).toBeNull();
+	});
+});
+
+describe('canonicalizeIpAddress', () => {
+	it('keeps ipv4 and plain ipv6 in their normalised form', () => {
+		expect(canonicalizeIpAddress(' 203.0.113.5 ')).toBe('203.0.113.5');
+		expect(canonicalizeIpAddress('[2001:DB8::1]')).toBe('2001:db8::1');
+	});
+	it('unmaps ipv4-mapped ipv6 in dotted and hex form', () => {
+		expect(canonicalizeIpAddress('::ffff:203.0.113.5')).toBe('203.0.113.5');
+		expect(canonicalizeIpAddress('::ffff:cb00:7105')).toBe('203.0.113.5');
+	});
+	it('returns null for anything that is not an address', () => {
+		expect(canonicalizeIpAddress('')).toBeNull();
+		expect(canonicalizeIpAddress('not-an-ip')).toBeNull();
 	});
 });
 
@@ -228,20 +243,5 @@ describe('getSameIpDecisionKey', () => {
 	it('uses exact IPv4 and /64 IPv6 matching', () => {
 		expect(getSameIpDecisionKey('203.0.113.42')).toBe('203.0.113.42');
 		expect(getSameIpDecisionKey('2a01:e0a:d10:95b0:8f54:410e:f290:1c66')).toBe('2a01:e0a:d10:95b0::/64');
-	});
-});
-
-describe('isSameIpDecisionMatch', () => {
-	it('matches IPv6 addresses that share a /64', () => {
-		expect(isSameIpDecisionMatch('2a01:e0a:d10:95b0:8f54:410e:f290:1c66', '2a01:e0a:d10:95b0:1e4:53a8:d0dd:7733')).toBe(
-			true,
-		);
-	});
-	it('keeps IPv4 matching exact', () => {
-		expect(isSameIpDecisionMatch('203.0.113.10', '203.0.113.10')).toBe(true);
-		expect(isSameIpDecisionMatch('203.0.113.10', '203.0.113.11')).toBe(false);
-	});
-	it('falls back to normalized exact comparison for invalid values', () => {
-		expect(isSameIpDecisionMatch(' not-an-ip ', 'not-an-ip')).toBe(true);
 	});
 });

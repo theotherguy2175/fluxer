@@ -52,10 +52,12 @@ describe('handleSoundboardSoundPlay', () => {
 	it('plays the sound and records the activity for the matching channel', () => {
 		handleSoundboardSoundPlay(payload, context);
 		expect(SoundboardPlaybackEngine.play).toHaveBeenCalledWith({
+			userId: 'user-1',
 			hash: 'hash-1',
 			url: 'https://example.invalid/soundboard.mp3',
 			volume: 0.5,
 			restartOnRepeat: false,
+			minVolumePercent: 0,
 		});
 		expect(SoundboardActivity.notifyPlayed).toHaveBeenCalledWith('user-1', {
 			emojiId: null,

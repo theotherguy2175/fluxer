@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {FOCUSABLE_SELECTOR} from '@app/features/accessibility/utils/FocusableElements';
+import {AccountScopedWork} from '@app/features/platform/state/AccountScopedWork';
 import {Logger} from '@app/features/platform/utils/AppLogger';
 import KeyboardMode from '@app/features/ui/state/KeyboardMode';
 import {shouldRestoreFocusToTarget} from '@app/features/ui/utils/PointerActivationFocus';
@@ -8,9 +10,9 @@ import type React from 'react';
 
 const logger = new Logger('ContextMenu');
 
-export const CONTEXT_MENU_OPEN_ATTRIBUTE = 'data-context-menu-open';
+const CONTEXT_MENU_OPEN_ATTRIBUTE = 'data-context-menu-open';
 
-export interface FocusableContextMenuTarget {
+interface FocusableContextMenuTarget {
 	tagName: string;
 	isConnected: boolean;
 	focus: (options?: FocusOptions) => void;
@@ -32,7 +34,15 @@ export function isContextMenuNodeTarget(target: ContextMenuTargetElement | null 
 	return target instanceof HTMLElement;
 }
 
-export interface ContextMenuTarget {
+function resolveFocusReturnTarget(
+	target: ContextMenuTargetElement | null | undefined,
+): ContextMenuTargetElement | null | undefined {
+	if (!isContextMenuNodeTarget(target) || target.matches(FOCUSABLE_SELECTOR)) return target;
+	const active = target.ownerDocument.activeElement;
+	return active instanceof HTMLElement && target.contains(active) ? active : target;
+}
+
+interface ContextMenuTarget {
 	x: number;
 	y: number;
 	target: ContextMenuTargetElement;
@@ -55,7 +65,7 @@ export interface ContextMenu {
 	config?: ContextMenuConfig;
 }
 
-export interface FocusRestoreState {
+interface FocusRestoreState {
 	target: ContextMenuTargetElement | null;
 	keyboardModeEnabled: boolean;
 	restoreFocus: boolean;
@@ -81,10 +91,6 @@ class ContextMenuState {
 		return this.currentEntry?.contextMenu ?? null;
 	}
 
-	get contextMenus(): Array<ContextMenu> {
-		return this.currentEntry ? [this.currentEntry.contextMenu] : [];
-	}
-
 	getContextMenu(ownerDocument: Document = document): ContextMenu | null {
 		const contextMenu = this.contextMenu;
 		if (!contextMenu) return null;
@@ -107,7 +113,9 @@ class ContextMenuState {
 	}
 
 	private createEntry(contextMenu: ContextMenu): StackEntry {
-		const requestedTarget = contextMenu.config?.returnFocusTarget ?? contextMenu.target.target;
+		const requestedTarget = resolveFocusReturnTarget(
+			contextMenu.config?.returnFocusTarget ?? contextMenu.target.target,
+		);
 		const keyboardModeEnabled = KeyboardMode.keyboardModeEnabled;
 		const restoreFocus = isContextMenuNodeTarget(requestedTarget)
 			? shouldRestoreFocusToTarget(requestedTarget, keyboardModeEnabled)
@@ -196,4 +204,8 @@ class ContextMenuState {
 	}
 }
 
-export default new ContextMenuState();
+const contextMenuState = new ContextMenuState();
+
+AccountScopedWork.registerCancellation(() => contextMenuState.close());
+
+export default contextMenuState;

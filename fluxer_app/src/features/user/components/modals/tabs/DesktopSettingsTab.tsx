@@ -3,7 +3,7 @@
 import {ConfirmModal} from '@app/features/app/components/dialogs/ConfirmModal';
 import {SettingsSection} from '@app/features/app/components/dialogs/shared/SettingsSection';
 import {SettingsTabContainer} from '@app/features/app/components/dialogs/shared/SettingsTabLayout';
-import {PRODUCT_NAME} from '@app/features/app/config/I18nDisplayConstants';
+import RuntimeConfig from '@app/features/app/state/RuntimeConfig';
 import {MacPermissionsSettingsRow} from '@app/features/permissions/system/components/MacPermissionsSettingsRow';
 import {
 	getAutostartStatus,
@@ -13,6 +13,7 @@ import {
 import * as ModalCommands from '@app/features/ui/commands/ModalCommands';
 import {modal} from '@app/features/ui/commands/ModalCommands';
 import {Switch} from '@app/features/ui/components/form/FormSwitch';
+import {RadioGroup, type RadioOption} from '@app/features/ui/radio_group/RadioGroup';
 import {
 	getCachedDesktopWindowBehaviorSettings,
 	getDesktopWindowBehaviorPendingRestart,
@@ -20,35 +21,97 @@ import {
 	relaunchDesktopApp,
 	setDesktopWindowBehaviorSettings,
 } from '@app/features/ui/utils/DesktopWindowBehaviorUtils';
-import {getNativePlatformSync, isDesktop, isNativeLinux, isNativeMacOS} from '@app/features/ui/utils/NativeUtils';
-import type {DesktopWindowBehaviorSettings} from '@app/types/electron.d';
+import {
+	getNativePlatformSync,
+	isDesktop,
+	isNativeLinux,
+	isNativeMacOS,
+	isNativeWindows,
+} from '@app/features/ui/utils/NativeUtils';
+import {
+	LATER_DESCRIPTOR,
+	LAUNCH_AT_LOGIN_DESCRIPTOR as LAUNCH_PRODUCT_AT_LOGIN_DESCRIPTOR,
+	RESTART_DESCRIPTOR,
+	RESTART_NOW_DESCRIPTOR,
+} from '@app/features/user/utils/UserMessageDescriptors';
+import type {DesktopWindowBehaviorSettings, MonochromeTrayIconTone} from '@app/types/electron.d';
 import {msg} from '@lingui/core/macro';
 import {Trans, useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
 import {useLayoutEffect, useState} from 'react';
 
-const LAUNCH_PRODUCT_AT_LOGIN_DESCRIPTOR = msg({
-	message: 'Launch {productName} at login',
-	comment: 'Desktop setting label for starting the app automatically after OS sign-in.',
-});
 const RESTART_PRODUCT_FOR_TRAY_CHANGE_DESCRIPTOR = msg({
 	message:
 		"Restart {productName} for this change to take effect because Linux desktops can't reliably add or remove tray icons at runtime.",
 	comment: 'Desktop setting description shown when a tray-icon change on Linux requires restart.',
 });
-const RESTART_NOW_DESCRIPTOR = msg({
-	message: 'Restart now',
-	comment: 'Short label in the desktop settings tab. Keep it concise.',
+
+const USE_COLORED_TRAY_ICON_DESCRIPTOR = msg({
+	message: 'Use colored tray icon',
+	comment:
+		'Desktop setting toggle label on Windows and Linux. Switches the system tray icon from monochrome to the full-color app icon.',
 });
-const RESTART_DESCRIPTOR = msg({
-	message: 'Restart {productName}?',
-	comment: 'Confirmation prompt in the desktop settings tab. Preserve {productName}; it is inserted by code.',
+
+const USE_COLORED_TRAY_ICON_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Show the full-color {productName} icon instead of a monochrome one that matches your taskbar.',
+	comment: 'Desktop setting description under the colored tray icon toggle on Windows and Linux.',
 });
-const LATER_DESCRIPTOR = msg({
-	message: 'Later',
-	comment: 'Short label in the desktop settings tab. Keep it concise.',
+
+const USE_DARK_TASKBAR_BADGE_DESCRIPTOR = msg({
+	message: 'Use dark taskbar badge',
+	comment:
+		'Desktop setting toggle label on Windows. Switches the unread badge drawn over the taskbar button from red to dark gray.',
 });
+
+const USE_DARK_TASKBAR_BADGE_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Draw the unread badge on the {productName} taskbar button in dark gray instead of red.',
+	comment: 'Desktop setting description under the dark taskbar badge toggle on Windows.',
+});
+
+const SHOW_UNREAD_LAUNCHER_BADGE_DESCRIPTOR = msg({
+	message: 'Badge the app icon for unread messages',
+	comment:
+		'Desktop setting toggle label on Linux. Controls whether unread messages without mentions put a badge on the app icon in the taskbar or dock.',
+});
+
+const SHOW_UNREAD_LAUNCHER_BADGE_DESCRIPTION_DESCRIPTOR = msg({
+	message:
+		'Linux taskbars can only show a number, so unread messages without mentions show as 1. Mentions always show their count.',
+	comment: 'Desktop setting description under the Linux unread app icon badge toggle.',
+});
+
+const TRAY_ICON_COLOR_DESCRIPTOR = msg({
+	message: 'Tray icon color',
+	comment:
+		'Desktop settings section title on Windows and Linux for choosing the color of the monochrome system tray icon.',
+});
+
+const TRAY_ICON_COLOR_AUTO_DESCRIPTOR = msg({
+	message: 'Match the taskbar',
+	comment: 'Tray icon color option. The app picks white or black from the taskbar or panel color.',
+});
+
+const TRAY_ICON_COLOR_AUTO_DESCRIPTION_DESCRIPTOR = msg({
+	message: 'Pick white or black from the color of your taskbar or panel.',
+	comment: 'Description under the automatic tray icon color option.',
+});
+
+const TRAY_ICON_COLOR_WHITE_DESCRIPTOR = msg({
+	message: 'White',
+	comment: 'Tray icon color option for a white monochrome tray icon, for dark taskbars and panels.',
+});
+
+const TRAY_ICON_COLOR_BLACK_DESCRIPTOR = msg({
+	message: 'Black',
+	comment: 'Tray icon color option for a black monochrome tray icon, for light taskbars and panels.',
+});
+
+const TRAY_ICON_COLOR_COLORED_NOTICE_DESCRIPTOR = msg({
+	message: 'Turn off the colored tray icon to choose a color here.',
+	comment: 'Section description shown when the colored tray icon is on, so the monochrome color choice has no effect.',
+});
+
 const DesktopSettingsTab: React.FC = observer(() => {
 	const {i18n} = useLingui();
 	const cachedAutostart = getCachedAutostartStatus();
@@ -63,6 +126,7 @@ const DesktopSettingsTab: React.FC = observer(() => {
 	const platform = getNativePlatformSync();
 	const isMac = isNativeMacOS(platform);
 	const isLinux = isNativeLinux(platform);
+	const isWindows = isNativeWindows(platform);
 	useLayoutEffect(() => {
 		let mounted = true;
 		const initDesktopSettings = async () => {
@@ -125,7 +189,7 @@ const DesktopSettingsTab: React.FC = observer(() => {
 			ModalCommands.push(
 				modal(() => (
 					<ConfirmModal
-						title={i18n._(RESTART_DESCRIPTOR, {productName: PRODUCT_NAME})}
+						title={i18n._(RESTART_DESCRIPTOR, {productName: RuntimeConfig.productName})}
 						description={
 							<Trans>
 								Tray icon changes only apply after a restart on Linux because the system tray protocol doesn't reliably
@@ -144,6 +208,15 @@ const DesktopSettingsTab: React.FC = observer(() => {
 			);
 		});
 	};
+	const trayIconToneOptions: Array<RadioOption<MonochromeTrayIconTone>> = [
+		{
+			value: 'auto',
+			name: i18n._(TRAY_ICON_COLOR_AUTO_DESCRIPTOR),
+			desc: i18n._(TRAY_ICON_COLOR_AUTO_DESCRIPTION_DESCRIPTOR),
+		},
+		{value: 'white', name: i18n._(TRAY_ICON_COLOR_WHITE_DESCRIPTOR)},
+		{value: 'black', name: i18n._(TRAY_ICON_COLOR_BLACK_DESCRIPTOR)},
+	];
 	return (
 		<SettingsTabContainer data-flx="user.desktop-settings-tab.settings-tab-container">
 			<SettingsSection
@@ -153,7 +226,7 @@ const DesktopSettingsTab: React.FC = observer(() => {
 			>
 				{isDesktop() && (
 					<Switch
-						label={i18n._(LAUNCH_PRODUCT_AT_LOGIN_DESCRIPTOR, {productName: PRODUCT_NAME})}
+						label={i18n._(LAUNCH_PRODUCT_AT_LOGIN_DESCRIPTOR, {productName: RuntimeConfig.productName})}
 						value={autostartEnabled}
 						disabled={autostartBusy}
 						onChange={handleAutostartChange}
@@ -189,7 +262,7 @@ const DesktopSettingsTab: React.FC = observer(() => {
 							label={isMac ? <Trans>Show menu bar icon</Trans> : <Trans>Show system tray icon</Trans>}
 							description={
 								trayChangePendingRestart && isLinux
-									? i18n._(RESTART_PRODUCT_FOR_TRAY_CHANGE_DESCRIPTOR, {productName: PRODUCT_NAME})
+									? i18n._(RESTART_PRODUCT_FOR_TRAY_CHANGE_DESCRIPTOR, {productName: RuntimeConfig.productName})
 									: undefined
 							}
 							value={desktopWindowBehavior.showTrayIcon}
@@ -197,6 +270,40 @@ const DesktopSettingsTab: React.FC = observer(() => {
 							onChange={handleShowTrayIconChange}
 							data-flx="user.desktop-settings-tab.switch.show-tray-icon-change"
 						/>
+						{!isMac && desktopWindowBehavior.coloredTrayIcon !== undefined && (
+							<Switch
+								label={i18n._(USE_COLORED_TRAY_ICON_DESCRIPTOR)}
+								description={i18n._(USE_COLORED_TRAY_ICON_DESCRIPTION_DESCRIPTOR, {
+									productName: RuntimeConfig.productName,
+								})}
+								value={desktopWindowBehavior.coloredTrayIcon}
+								disabled={desktopWindowBehaviorBusy || !desktopWindowBehavior.showTrayIcon}
+								onChange={(value) => handleDesktopWindowBehaviorChange({coloredTrayIcon: value})}
+								data-flx="user.desktop-settings-tab.switch.colored-tray-icon-change"
+							/>
+						)}
+						{isLinux && desktopWindowBehavior.unreadLauncherBadge !== undefined && (
+							<Switch
+								label={i18n._(SHOW_UNREAD_LAUNCHER_BADGE_DESCRIPTOR)}
+								description={i18n._(SHOW_UNREAD_LAUNCHER_BADGE_DESCRIPTION_DESCRIPTOR)}
+								value={desktopWindowBehavior.unreadLauncherBadge}
+								disabled={desktopWindowBehaviorBusy}
+								onChange={(value) => handleDesktopWindowBehaviorChange({unreadLauncherBadge: value})}
+								data-flx="user.desktop-settings-tab.switch.unread-launcher-badge-change"
+							/>
+						)}
+						{isWindows && desktopWindowBehavior.darkTaskbarBadge !== undefined && (
+							<Switch
+								label={i18n._(USE_DARK_TASKBAR_BADGE_DESCRIPTOR)}
+								description={i18n._(USE_DARK_TASKBAR_BADGE_DESCRIPTION_DESCRIPTOR, {
+									productName: RuntimeConfig.productName,
+								})}
+								value={desktopWindowBehavior.darkTaskbarBadge}
+								disabled={desktopWindowBehaviorBusy}
+								onChange={(value) => handleDesktopWindowBehaviorChange({darkTaskbarBadge: value})}
+								data-flx="user.desktop-settings-tab.switch.dark-taskbar-badge-change"
+							/>
+						)}
 						<Switch
 							label={isMac ? <Trans>Minimize to menu bar</Trans> : <Trans>Minimize to tray</Trans>}
 							value={desktopWindowBehavior.minimizeToTray}
@@ -214,13 +321,36 @@ const DesktopSettingsTab: React.FC = observer(() => {
 					</>
 				)}
 			</SettingsSection>
+			{isDesktop() && !isMac && desktopWindowBehavior?.monochromeTrayIconTone !== undefined && (
+				<SettingsSection
+					id="tray-icon-color"
+					title={i18n._(TRAY_ICON_COLOR_DESCRIPTOR)}
+					description={
+						desktopWindowBehavior.coloredTrayIcon ? i18n._(TRAY_ICON_COLOR_COLORED_NOTICE_DESCRIPTOR) : undefined
+					}
+					data-flx="user.desktop-settings-tab.tray-icon-color-section"
+				>
+					<RadioGroup
+						options={trayIconToneOptions}
+						value={desktopWindowBehavior.monochromeTrayIconTone}
+						disabled={
+							desktopWindowBehaviorBusy ||
+							!desktopWindowBehavior.showTrayIcon ||
+							desktopWindowBehavior.coloredTrayIcon === true
+						}
+						onChange={(value) => handleDesktopWindowBehaviorChange({monochromeTrayIconTone: value})}
+						aria-label={i18n._(TRAY_ICON_COLOR_DESCRIPTOR)}
+						data-flx="user.desktop-settings-tab.radio-group.tray-icon-color-change"
+					/>
+				</SettingsSection>
+			)}
 			{isMac && (
 				<SettingsSection
 					id="macos-permissions"
 					title={<Trans>macOS permissions</Trans>}
 					data-flx="user.desktop-settings-tab.macos-permissions-section"
 				>
-					<MacPermissionsSettingsRow showTitle={false} data-flx="user.desktop-settings-tab.macos-permissions-row" />
+					<MacPermissionsSettingsRow data-flx="user.desktop-settings-tab.macos-permissions-row" />
 				</SettingsSection>
 			)}
 		</SettingsTabContainer>

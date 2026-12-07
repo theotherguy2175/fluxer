@@ -2,14 +2,16 @@
 
 import * as AccessibilityCommands from '@app/features/accessibility/commands/AccessibilityCommands';
 import Accessibility from '@app/features/accessibility/state/Accessibility';
+import {openChatGift} from '@app/features/gift/commands/ChatGiftEntry';
 import {CANNOT_SEND_MESSAGES_IN_CHANNEL_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
 import Keybind from '@app/features/input/state/InputKeybind';
-import * as PremiumModalCommands from '@app/features/premium/commands/PremiumModalCommands';
 import {useCanSendGift} from '@app/features/premium/hooks/useCanSendGift';
-import {CheckboxItem} from '@app/features/ui/action_menu/ContextMenu';
+import {CREATE_THREAD_DESCRIPTOR} from '@app/features/threads/utils/ThreadMessageDescriptors';
+import {CheckboxItem, SubMenu as MenuItemSubmenu} from '@app/features/ui/action_menu/ContextMenu';
+import {CreateThreadIcon} from '@app/features/ui/action_menu/ContextMenuIcons';
 import {MenuGroup} from '@app/features/ui/action_menu/MenuGroup';
 import {MenuItem} from '@app/features/ui/action_menu/MenuItem';
-import {MenuItemSubmenu} from '@app/features/ui/action_menu/MenuItemSubmenu';
+
 import {KeybindHint} from '@app/features/ui/keybind_hint/KeybindHint';
 import {msg} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react/macro';
@@ -71,9 +73,8 @@ const SHOW_SEND_BUTTON_DESCRIPTOR = msg({
 });
 
 interface TextareaPlusMenuProps {
+	giftChannelId?: string;
 	onUploadFile: () => void;
-	onSchedule?: () => void;
-	canSchedule?: boolean;
 	canAttachFiles: boolean;
 	canSendMessages: boolean;
 	textareaValue?: string;
@@ -81,10 +82,12 @@ interface TextareaPlusMenuProps {
 	onSendVoiceMessage?: () => void;
 	onCreatePoll?: () => void;
 	canSendPolls?: boolean;
+	onCreateThread?: () => void;
 }
 
 export const TextareaPlusMenu = observer(
 	({
+		giftChannelId,
 		onUploadFile,
 		canAttachFiles,
 		canSendMessages,
@@ -93,6 +96,7 @@ export const TextareaPlusMenu = observer(
 		onSendVoiceMessage,
 		onCreatePoll,
 		canSendPolls = true,
+		onCreateThread,
 	}: TextareaPlusMenuProps) => {
 		const {i18n} = useLingui();
 		const showGifButton = Accessibility.showGifButton;
@@ -111,16 +115,12 @@ export const TextareaPlusMenu = observer(
 			uploadActionHint = cannotUploadFilesHint;
 		}
 		const sendGiftHint = !canSendMessages ? cannotSendMessagesHint : undefined;
-		const sendVoiceMessageDisabledHint = !canSendMessages
-			? cannotSendMessagesHint
-			: !canAttachFiles
-				? cannotUploadFilesHint
-				: undefined;
-		const createPollHint = !canSendMessages
-			? cannotSendMessagesHint
-			: !canSendPolls
-				? i18n._(YOU_DO_NOT_HAVE_PERMISSION_TO_SEND_POLLS_DESCRIPTOR)
-				: undefined;
+		let createPollHint: string | undefined;
+		if (!canSendMessages) {
+			createPollHint = cannotSendMessagesHint;
+		} else if (!canSendPolls) {
+			createPollHint = i18n._(YOU_DO_NOT_HAVE_PERMISSION_TO_SEND_POLLS_DESCRIPTOR);
+		}
 		const sendVoiceMessageKeybind = Keybind.getByAction('chat_send_voice_message').combo;
 		const sendVoiceMessageKeybindHint =
 			sendVoiceMessageKeybind.key || sendVoiceMessageKeybind.code ? (
@@ -151,10 +151,19 @@ export const TextareaPlusMenu = observer(
 						{i18n._(UPLOAD_YOUR_MESSAGE_AS_A_FILE_DESCRIPTOR)}
 					</MenuItem>
 				)}
+				{onCreateThread && (
+					<MenuItem
+						icon={<CreateThreadIcon size={20} data-flx="channel.textarea.textarea-plus-menu.create-thread-icon" />}
+						onClick={onCreateThread}
+						data-flx="channel.textarea.textarea-plus-menu.menu-item.create-thread"
+					>
+						{i18n._(CREATE_THREAD_DESCRIPTOR)}
+					</MenuItem>
+				)}
 				{canSendGift && (
 					<MenuItem
 						icon={<GiftIcon data-flx="channel.textarea.textarea-plus-menu.gift-icon" />}
-						onClick={() => PremiumModalCommands.open(true)}
+						onClick={() => void openChatGift(giftChannelId)}
 						disabled={sendGiftHint != null}
 						hint={sendGiftHint}
 						data-flx="channel.textarea.textarea-plus-menu.menu-item.open"
@@ -167,7 +176,7 @@ export const TextareaPlusMenu = observer(
 						icon={<MicrophoneIcon weight="bold" data-flx="channel.textarea.textarea-plus-menu.microphone-icon" />}
 						onClick={onSendVoiceMessage}
 						disabled={!canSendMessages || !canAttachFiles}
-						hint={sendVoiceMessageDisabledHint ?? sendVoiceMessageKeybindHint}
+						hint={uploadActionHint ?? sendVoiceMessageKeybindHint}
 						data-flx="channel.textarea.textarea-plus-menu.menu-item.send-voice-message"
 					>
 						{i18n._(SEND_VOICE_MESSAGE_DESCRIPTOR)}

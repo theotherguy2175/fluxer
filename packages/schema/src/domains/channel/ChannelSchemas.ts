@@ -2,6 +2,7 @@
 
 import {CONTENT_WARNING_TEXT_MAX_LENGTH} from '@fluxer/constants/src/GuildConstants';
 import {MAX_GROUP_DM_OTHER_RECIPIENTS, MAX_GROUP_DM_RECIPIENTS} from '@fluxer/constants/src/LimitConstants';
+import {ThreadChannelFields, ThreadParentChannelFields} from '@fluxer/schema/src/domains/channel/ThreadSchemas';
 import {type UserPartial, UserPartialResponse} from '@fluxer/schema/src/domains/user/UserResponseSchemas';
 import {ChannelOverwriteTypeSchema, ChannelTypeSchema} from '@fluxer/schema/src/primitives/ChannelValidators';
 import {ContentWarningLevelSchema} from '@fluxer/schema/src/primitives/GuildValidators';
@@ -40,6 +41,13 @@ export const ChannelSlowmodeStateResponse = z.object({
 
 export type ChannelSlowmodeStateResponse = z.infer<typeof ChannelSlowmodeStateResponse>;
 
+export const TypingCooldownResponse = z.object({
+	message_send_cooldown_ms: Int32Type.optional().describe('Milliseconds until slowmode lets the user send a message'),
+	thread_create_cooldown_ms: Int32Type.optional().describe('Milliseconds until slowmode lets the user create a thread'),
+});
+
+export type TypingCooldownResponse = z.infer<typeof TypingCooldownResponse>;
+
 export const CallEligibilityResponse = z.object({
 	ringable: z.boolean().describe('Whether the current user can ring this call'),
 	silent: z.boolean().describe('Whether the call should be joined silently'),
@@ -64,6 +72,10 @@ export const ChannelResponse = z.object({
 		'The maximum active voice connections allowed per user in the voice channel',
 	),
 	rtc_region: z.string().nullish().describe('The voice region ID for the voice channel'),
+	rtc_p2p: z
+		.boolean()
+		.optional()
+		.describe('Whether calls in the voice channel connect participants directly instead of through a voice server'),
 	last_message_id: SnowflakeStringType.nullish().describe('The ID of the last message sent in this channel'),
 	last_pin_timestamp: z.iso
 		.datetime()
@@ -101,9 +113,15 @@ export const ChannelResponse = z.object({
 		.record(z.string(), createStringType(1, 32))
 		.optional()
 		.describe('Custom nicknames for users in this channel (for group DMs)'),
+	...ThreadChannelFields,
+	...ThreadParentChannelFields,
 });
 
 export type ChannelResponse = z.infer<typeof ChannelResponse>;
+
+export const ThreadChannelResponse = ChannelResponse.extend(ThreadChannelFields);
+
+export type ThreadChannelResponse = z.infer<typeof ThreadChannelResponse>;
 
 export const ChannelNicknameOverrides = z
 	.record(
@@ -153,6 +171,7 @@ export interface Channel {
 	readonly user_limit?: number | null;
 	readonly voice_connection_limit?: number | null;
 	readonly rtc_region?: string | null;
+	readonly rtc_p2p?: boolean;
 	readonly last_message_id?: string | null;
 	readonly last_pin_timestamp?: string | null;
 	readonly permission_overwrites?: ReadonlyArray<ChannelOverwrite>;

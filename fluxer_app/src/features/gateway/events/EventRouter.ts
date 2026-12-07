@@ -52,11 +52,19 @@ import {handleRecentMentionDelete} from '@app/features/messaging/events/RecentMe
 import {handleSavedMessageCreate} from '@app/features/messaging/events/SavedMessageCreate';
 import {handleSavedMessageDelete} from '@app/features/messaging/events/SavedMessageDelete';
 import {handleTypingStart} from '@app/features/messaging/events/TypingStart';
+import {handleOperatorPassUpdate} from '@app/features/premium/events/OperatorPassUpdate';
 import {handlePresenceUpdate} from '@app/features/presence/events/PresenceUpdate';
-import {handlePresenceUpdateBulk} from '@app/features/presence/events/PresenceUpdateBulk';
 import {handleRelationshipAdd} from '@app/features/relationship/events/RelationshipAdd';
 import {handleRelationshipRemove} from '@app/features/relationship/events/RelationshipRemove';
 import {handleRelationshipUpdate} from '@app/features/relationship/events/RelationshipUpdate';
+import {handleForumUnreads} from '@app/features/threads/events/ForumUnreads';
+import {handleThreadCreate} from '@app/features/threads/events/ThreadCreate';
+import {handleThreadDelete} from '@app/features/threads/events/ThreadDelete';
+import {handleThreadListSync} from '@app/features/threads/events/ThreadListSync';
+import {handleThreadMemberListUpdate} from '@app/features/threads/events/ThreadMemberListUpdate';
+import {handleThreadMembersUpdate} from '@app/features/threads/events/ThreadMembersUpdate';
+import {handleThreadMemberUpdate} from '@app/features/threads/events/ThreadMemberUpdate';
+import {handleThreadUpdate} from '@app/features/threads/events/ThreadUpdate';
 import {handleAuthSessionChange} from '@app/features/user/events/AuthSessionChange';
 import {handleUserConnectionsUpdate} from '@app/features/user/events/UserConnectionsUpdate';
 import {handleUserGuildSettingsUpdate} from '@app/features/user/events/UserGuildSettingsUpdate';
@@ -72,7 +80,17 @@ import {handleEntranceSoundPlay} from '@app/features/voice/events/EntranceSoundP
 import {handleMusicLibraryUpdate} from '@app/features/voice/events/MusicLibraryUpdate';
 import {handleMusicStateUpdate} from '@app/features/voice/events/MusicStateUpdate';
 import {handleSoundboardSoundPlay} from '@app/features/voice/events/SoundboardSoundPlay';
+import {
+	handleStageAudienceListUpdate,
+	handleStageCountsUpdate,
+	handleStageInstanceCreate,
+	handleStageInstanceDelete,
+	handleStageInstanceUpdate,
+	handleStageVoiceStatesSync,
+	handleVoiceJoinQueued,
+} from '@app/features/voice/events/StageEvents';
 import {handleVoiceServerUpdate} from '@app/features/voice/events/VoiceServerUpdate';
+import {handleVoiceSignal} from '@app/features/voice/events/VoiceSignal';
 import {handleVoiceStateUpdate} from '@app/features/voice/events/VoiceStateUpdate';
 
 export interface GatewayGeoipPayload {
@@ -83,14 +101,16 @@ export interface GatewayGeoipPayload {
 
 export interface GatewayHandlerContext {
 	socket: GatewaySocket | null;
+	accountKey: string | null;
+	expectedUserId: string | null;
 	previousSessionId: string | null;
 	setPreviousSessionId: (id: string) => void;
-	setReady: () => void;
+	setReady: () => boolean;
 	setConnectionGeoip: (data: GatewayGeoipPayload) => void;
 	markGuildSynced: (guildId: string) => void;
 }
 
-export type GatewayEventHandler = (data: unknown, context: GatewayHandlerContext) => void;
+type GatewayEventHandler = (data: unknown, context: GatewayHandlerContext) => void;
 export type GatewayHandlerRegistry = Map<string, GatewayEventHandler>;
 
 export function createHandlerRegistry(): GatewayHandlerRegistry {
@@ -102,6 +122,7 @@ export function createHandlerRegistry(): GatewayHandlerRegistry {
 	registry.set('USER_GUILD_SETTINGS_UPDATE', handleUserGuildSettingsUpdate as GatewayEventHandler);
 	registry.set('USER_PINNED_DMS_UPDATE', handleUserPinnedDmsUpdate as GatewayEventHandler);
 	registry.set('USER_NOTE_UPDATE', handleUserNoteUpdate as GatewayEventHandler);
+	registry.set('OPERATOR_PASS_UPDATE', handleOperatorPassUpdate as GatewayEventHandler);
 	registry.set('USER_CONNECTIONS_UPDATE', handleUserConnectionsUpdate as GatewayEventHandler);
 	registry.set('WEBAUTHN_CREDENTIALS_UPDATE', handleWebAuthnCredentialsUpdate as GatewayEventHandler);
 	registry.set('GUILD_CREATE', handleGuildCreate as GatewayEventHandler);
@@ -131,6 +152,14 @@ export function createHandlerRegistry(): GatewayHandlerRegistry {
 	registry.set('CHANNEL_UPDATE', handleChannelUpdate as GatewayEventHandler);
 	registry.set('CHANNEL_UPDATE_BULK', handleChannelUpdateBulk as GatewayEventHandler);
 	registry.set('CHANNEL_DELETE', handleChannelDelete as GatewayEventHandler);
+	registry.set('THREAD_CREATE', handleThreadCreate as GatewayEventHandler);
+	registry.set('THREAD_UPDATE', handleThreadUpdate as GatewayEventHandler);
+	registry.set('THREAD_DELETE', handleThreadDelete as GatewayEventHandler);
+	registry.set('THREAD_LIST_SYNC', handleThreadListSync as GatewayEventHandler);
+	registry.set('THREAD_MEMBER_UPDATE', handleThreadMemberUpdate as GatewayEventHandler);
+	registry.set('THREAD_MEMBERS_UPDATE', handleThreadMembersUpdate as GatewayEventHandler);
+	registry.set('THREAD_MEMBER_LIST_UPDATE', handleThreadMemberListUpdate as GatewayEventHandler);
+	registry.set('FORUM_UNREADS', handleForumUnreads as GatewayEventHandler);
 	registry.set('PASSIVE_UPDATES', handlePassiveUpdates as GatewayEventHandler);
 	registry.set('CHANNEL_PINS_UPDATE', handleChannelPinsUpdate as GatewayEventHandler);
 	registry.set('CHANNEL_PINS_ACK', handleChannelPinsAck as GatewayEventHandler);
@@ -151,12 +180,19 @@ export function createHandlerRegistry(): GatewayHandlerRegistry {
 	registry.set('SAVED_MESSAGE_CREATE', handleSavedMessageCreate as GatewayEventHandler);
 	registry.set('SAVED_MESSAGE_DELETE', handleSavedMessageDelete as GatewayEventHandler);
 	registry.set('PRESENCE_UPDATE', handlePresenceUpdate as GatewayEventHandler);
-	registry.set('PRESENCE_UPDATE_BULK', handlePresenceUpdateBulk as GatewayEventHandler);
 	registry.set('VOICE_STATE_UPDATE', handleVoiceStateUpdate as GatewayEventHandler);
 	registry.set('VOICE_SERVER_UPDATE', handleVoiceServerUpdate as GatewayEventHandler);
+	registry.set('VOICE_SIGNAL', handleVoiceSignal as GatewayEventHandler);
 	registry.set('CALL_CREATE', handleCallCreate as GatewayEventHandler);
 	registry.set('CALL_UPDATE', handleCallUpdate as GatewayEventHandler);
 	registry.set('CALL_DELETE', handleCallDelete as GatewayEventHandler);
+	registry.set('STAGE_INSTANCE_CREATE', handleStageInstanceCreate as GatewayEventHandler);
+	registry.set('STAGE_INSTANCE_UPDATE', handleStageInstanceUpdate as GatewayEventHandler);
+	registry.set('STAGE_INSTANCE_DELETE', handleStageInstanceDelete as GatewayEventHandler);
+	registry.set('STAGE_COUNTS_UPDATE', handleStageCountsUpdate as GatewayEventHandler);
+	registry.set('STAGE_AUDIENCE_LIST_UPDATE', handleStageAudienceListUpdate as GatewayEventHandler);
+	registry.set('STAGE_VOICE_STATES_SYNC', handleStageVoiceStatesSync as GatewayEventHandler);
+	registry.set('VOICE_JOIN_QUEUED', handleVoiceJoinQueued as GatewayEventHandler);
 	registry.set('ENTRANCE_SOUND_PLAY', handleEntranceSoundPlay as GatewayEventHandler);
 	registry.set('SOUNDBOARD_SOUND_PLAY', handleSoundboardSoundPlay as GatewayEventHandler);
 	registry.set('MUSIC_STATE_UPDATE', handleMusicStateUpdate as GatewayEventHandler);

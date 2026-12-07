@@ -51,6 +51,7 @@ export function GuildSoundboardController(app: HonoApp) {
 					max_duration_ms_ceiling: limits.maxDurationMsCeiling,
 					max_sounds_ceiling: limits.maxSoundsCeiling,
 					restart_on_repeat: limits.restartOnRepeat,
+					min_volume_percent: limits.minVolumePercent,
 				},
 				200,
 			);
@@ -66,7 +67,7 @@ export function GuildSoundboardController(app: HonoApp) {
 			operationId: 'update_guild_soundboard_settings',
 			summary: 'Update guild soundboard settings',
 			description:
-				'Sets the maximum soundboard sound duration, sound count, and repeat-playback behavior for the guild. Requires the Manage Guild permission.',
+				'Sets the maximum soundboard sound duration, sound count, repeat-playback behavior, and minimum member playback volume for the guild. Requires the Manage Guild permission.',
 			requestSchema: GuildSoundboardSettingsUpdateRequest,
 			responseSchema: GuildSoundboardSettingsResponse,
 			statusCode: 200,
@@ -76,17 +77,19 @@ export function GuildSoundboardController(app: HonoApp) {
 		async (ctx) => {
 			const userId = ctx.get('user').id;
 			const guildId = createGuildID(ctx.req.valid('param').guild_id);
-			const {max_duration_ms, max_sounds, restart_on_repeat} = ctx.req.valid('json');
+			const {max_duration_ms, max_sounds, restart_on_repeat, min_volume_percent} = ctx.req.valid('json');
 			const limits = await ctx.get('guildSoundboardService').updateSettings(userId, guildId, {
 				maxDurationMs: max_duration_ms,
 				maxSounds: max_sounds,
 				restartOnRepeat: restart_on_repeat,
+				minVolumePercent: min_volume_percent,
 			});
 			return ctx.json(
 				{
 					max_duration_ms: limits.maxDurationMs,
 					max_sounds: limits.maxSounds,
 					restart_on_repeat: limits.restartOnRepeat,
+					min_volume_percent: limits.minVolumePercent,
 				},
 				200,
 			);

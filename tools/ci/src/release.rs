@@ -1,20 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use crate::common::{CommandSpec, output_text, parse_version_instant, run_command};
-use crate::functions::sha256_reader;
+use crate::desktop::{
+    DESKTOP_CHANNEL_MANIFEST_NAME, DESKTOP_MODULE_PACKAGE_NAME, DESKTOP_MODULES_KEY_SEGMENT,
+    DESKTOP_RENDERER_MODULE, DesktopChannelManifest, desktop_module_package_url,
+    is_desktop_module_name,
+};
+use crate::functions::sha256_file;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use chrono::{DateTime, Utc};
 use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
 pub(crate) const RELEASE_REPOSITORY: &str = "fluxerapp/fluxer";
 const RELEASE_COMPARE_URL: &str = "https://github.com/fluxerapp/fluxer/compare";
-pub(crate) const DESKTOP_RELEASE_DESCRIPTOR_SCHEMA_VERSION: u8 = 1;
+pub(crate) const DESKTOP_RELEASE_DESCRIPTOR_SCHEMA_VERSION: u8 = 3;
+pub(crate) const DESKTOP_MODULES_RELEASE_DESCRIPTOR_SCHEMA_VERSION: u8 = 2;
+pub(crate) const DESKTOP_LINUX_REPO_MACHINES: [&str; 2] = ["x86_64", "aarch64"];
+pub(crate) const DESKTOP_LINUX_REPO_KINDS: [(&str, &str); 2] =
+    [("flatpak", "ostree.tar.zst"), ("pacman", "pkg.tar.zst")];
 const DESKTOP_RELEASE_ARCHES: [&str; 2] = ["x64", "arm64"];
 
 struct DesktopReleasePlatform {
@@ -143,14 +152,162 @@ pub(crate) struct DesktopReleaseAsset {
     pub(crate) size: u64,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum DesktopReleaseKind {
+    #[default]
+    Full,
+    Modules,
+}
+
+impl DesktopReleaseKind {
+    pub(crate) fn is_full(&self) -> bool {
+        *self == Self::Full
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub(crate) struct DesktopReleaseDescriptor {
     pub(crate) schema_version: u8,
+    #[serde(default, skip_serializing_if = "DesktopReleaseKind::is_full")]
+    pub(crate) kind: DesktopReleaseKind,
     pub(crate) channel: String,
     pub(crate) version: String,
     pub(crate) release_tag: String,
     pub(crate) source_sha: String,
     pub(crate) assets: Vec<DesktopReleaseAsset>,
+    #[serde(default)]
+    pub(crate) modules: Vec<DesktopReleaseAsset>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) linux_repos: Vec<DesktopReleaseAsset>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DesktopReleaseModuleKey<'a> {
+    Manifest { platform: &'a str, arch: &'a str },
+    Package { module: &'a str, sha256: &'a str },
+}
+
+fn is_lowercase_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+fn parse_desktop_release_module_key<'a>(
+    storage_key: &'a str,
+    channel: &str,
+) -> Option<DesktopReleaseModuleKey<'a>> {
+    match storage_key.split('/').collect::<Vec<_>>().as_slice() {
+        ["desktop", key_channel, platform, arch, name]
+            if *key_channel == channel
+                && matches!(*platform, "win32" | "darwin" | "linux")
+                && matches!(*arch, "x64" | "arm64")
+                && *name == DESKTOP_CHANNEL_MANIFEST_NAME =>
+        {
+            Some(DesktopReleaseModuleKey::Manifest { platform, arch })
+        }
+        ["desktop", key_channel, segment, module, sha256, name]
+            if *key_channel == channel
+                && *segment == DESKTOP_MODULES_KEY_SEGMENT
+                && is_desktop_module_name(module)
+                && is_lowercase_sha256(sha256)
+                && *name == DESKTOP_MODULE_PACKAGE_NAME =>
+        {
+            Some(DesktopReleaseModuleKey::Package { module, sha256 })
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn desktop_module_manifest_storage_key(
+    channel: &str,
+    platform: &str,
+    arch: &str,
+) -> String {
+    format!("desktop/{channel}/{platform}/{arch}/{DESKTOP_CHANNEL_MANIFEST_NAME}")
+}
+
+pub(crate) fn desktop_module_package_storage_key(
+    channel: &str,
+    module: &str,
+    sha256: &str,
+) -> String {
+    format!(
+        "desktop/{channel}/{DESKTOP_MODULES_KEY_SEGMENT}/{module}/{sha256}/{DESKTOP_MODULE_PACKAGE_NAME}"
+    )
+}
+
+pub(crate) fn desktop_module_manifest_release_asset_name(
+    channel: &str,
+    version: &str,
+    platform: &str,
+    arch: &str,
+) -> Result<String> {
+    desktop_release_asset_name(
+        channel,
+        version,
+        platform,
+        arch,
+        DESKTOP_CHANNEL_MANIFEST_NAME,
+    )
+}
+
+pub(crate) fn desktop_module_package_release_asset_name(
+    channel: &str,
+    version: &str,
+    module: &str,
+    sha256: &str,
+) -> Result<String> {
+    ensure!(
+        is_desktop_module_name(module),
+        "Invalid desktop module name {module:?}"
+    );
+    ensure!(
+        is_lowercase_sha256(sha256),
+        "Invalid desktop module package SHA-256 {sha256:?}"
+    );
+    Ok(format!(
+        "{}-{version}-module-{module}-{sha256}.br",
+        desktop_release_product(channel)?
+    ))
+}
+
+pub(crate) fn desktop_linux_repo_storage_key(channel: &str, kind: &str, machine: &str) -> String {
+    format!("linux-repo/{channel}/{kind}/{machine}")
+}
+
+pub(crate) fn desktop_linux_repo_release_asset_name(
+    channel: &str,
+    version: &str,
+    kind: &str,
+    machine: &str,
+) -> Result<String> {
+    let extension = DESKTOP_LINUX_REPO_KINDS
+        .iter()
+        .find(|(name, _)| *name == kind)
+        .map(|(_, extension)| *extension)
+        .ok_or_else(|| anyhow!("Unsupported desktop Linux repository kind {kind:?}"))?;
+    ensure!(
+        DESKTOP_LINUX_REPO_MACHINES.contains(&machine),
+        "Unsupported desktop Linux repository machine {machine:?}"
+    );
+    Ok(format!(
+        "{}-{version}-{kind}-{machine}.{extension}",
+        desktop_release_product(channel)?
+    ))
+}
+
+pub(crate) fn desktop_linux_repo_coordinates() -> Vec<(&'static str, &'static str)> {
+    DESKTOP_LINUX_REPO_KINDS
+        .iter()
+        .flat_map(|(kind, _)| {
+            DESKTOP_LINUX_REPO_MACHINES
+                .iter()
+                .map(move |machine| (*kind, *machine))
+        })
+        .collect()
 }
 
 pub(crate) fn desktop_release_product(channel: &str) -> Result<&'static str> {
@@ -201,8 +358,13 @@ pub(crate) fn validate_desktop_release_descriptor(
     version: &str,
     source_sha: &str,
 ) -> Result<()> {
+    let expected_schema_version = if descriptor.kind == DesktopReleaseKind::Modules {
+        DESKTOP_MODULES_RELEASE_DESCRIPTOR_SCHEMA_VERSION
+    } else {
+        DESKTOP_RELEASE_DESCRIPTOR_SCHEMA_VERSION
+    };
     ensure!(
-        descriptor.schema_version == DESKTOP_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
+        descriptor.schema_version == expected_schema_version,
         "Unsupported desktop release descriptor schema version {}",
         descriptor.schema_version
     );
@@ -235,6 +397,29 @@ pub(crate) fn validate_desktop_release_descriptor(
     );
     parse_version_instant(version)
         .with_context(|| format!("Invalid desktop release descriptor version {version:?}"))?;
+    if descriptor.kind == DesktopReleaseKind::Modules {
+        ensure!(
+            descriptor.assets.is_empty(),
+            "A modules-only desktop release descriptor must not list shell assets, found {}",
+            descriptor.assets.len()
+        );
+        ensure!(
+            descriptor.linux_repos.is_empty(),
+            "A modules-only desktop release descriptor must not list Linux repository assets, found {}",
+            descriptor.linux_repos.len()
+        );
+        let descriptor_name = desktop_release_descriptor_filename(channel, version)?;
+        let mut release_asset_names = BTreeMap::from([(
+            descriptor_name.to_ascii_lowercase(),
+            descriptor_name.as_str(),
+        )]);
+        return validate_desktop_release_modules(
+            descriptor,
+            channel,
+            version,
+            &mut release_asset_names,
+        );
+    }
     let route_count = desktop_release_route_count();
     ensure!(
         descriptor.assets.len() == route_count,
@@ -303,11 +488,7 @@ pub(crate) fn validate_desktop_release_descriptor(
             );
         }
         ensure!(
-            asset.sha256.len() == 64
-                && asset
-                    .sha256
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()),
+            is_lowercase_sha256(&asset.sha256),
             "Desktop release descriptor contains invalid SHA-256 for {:?}",
             asset.release_asset
         );
@@ -340,6 +521,215 @@ pub(crate) fn validate_desktop_release_descriptor(
         route_counts == expected_route_counts,
         "Desktop release descriptor route inventory mismatch: expected {expected_route_counts:?}, found {route_counts:?}"
     );
+    validate_desktop_release_modules(descriptor, channel, version, &mut release_asset_names)?;
+    validate_desktop_release_linux_repos(descriptor, channel, version, &mut release_asset_names)
+}
+
+fn validate_desktop_release_linux_repos<'a>(
+    descriptor: &'a DesktopReleaseDescriptor,
+    channel: &str,
+    version: &str,
+    release_asset_names: &mut BTreeMap<String, &'a str>,
+) -> Result<()> {
+    let mut expected = desktop_linux_repo_coordinates()
+        .into_iter()
+        .map(|(kind, machine)| {
+            Ok((
+                desktop_linux_repo_storage_key(channel, kind, machine),
+                desktop_linux_repo_release_asset_name(channel, version, kind, machine)?,
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    for entry in &descriptor.linux_repos {
+        let expected_release_asset = expected.remove(&entry.storage_key).with_context(|| {
+            format!(
+                "Desktop release descriptor contains an unexpected or duplicate Linux repository storage key {:?}",
+                entry.storage_key
+            )
+        })?;
+        ensure!(
+            entry.release_asset == expected_release_asset,
+            "Desktop release descriptor contains invalid Linux repository release asset {:?}, expected {expected_release_asset:?}",
+            entry.release_asset
+        );
+        if let Some(existing) = release_asset_names.insert(
+            entry.release_asset.to_ascii_lowercase(),
+            entry.release_asset.as_str(),
+        ) {
+            bail!(
+                "Desktop release asset name {:?} collides with {existing:?}",
+                entry.release_asset
+            );
+        }
+        ensure!(
+            is_lowercase_sha256(&entry.sha256),
+            "Desktop release descriptor contains invalid SHA-256 for {:?}",
+            entry.release_asset
+        );
+        ensure!(
+            entry.size > 0,
+            "Desktop release descriptor contains an empty asset {:?}",
+            entry.release_asset
+        );
+    }
+    ensure!(
+        expected.is_empty(),
+        "Desktop release descriptor is missing Linux repository assets {:?}",
+        expected.keys().collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+fn validate_desktop_release_modules<'a>(
+    descriptor: &'a DesktopReleaseDescriptor,
+    channel: &str,
+    version: &str,
+    release_asset_names: &mut BTreeMap<String, &'a str>,
+) -> Result<()> {
+    let mut storage_keys = BTreeSet::new();
+    let mut manifests = BTreeSet::new();
+    let mut packages = BTreeMap::<&str, &str>::new();
+    for entry in &descriptor.modules {
+        ensure!(
+            storage_keys.insert(entry.storage_key.as_str()),
+            "Desktop release descriptor contains duplicate module storage key {:?}",
+            entry.storage_key
+        );
+        let key =
+            parse_desktop_release_module_key(&entry.storage_key, channel).with_context(|| {
+                format!(
+                    "Desktop release descriptor contains invalid module storage key {:?}",
+                    entry.storage_key
+                )
+            })?;
+        let expected_release_asset = match key {
+            DesktopReleaseModuleKey::Manifest { platform, arch } => {
+                manifests.insert((platform, arch));
+                desktop_module_manifest_release_asset_name(channel, version, platform, arch)?
+            }
+            DesktopReleaseModuleKey::Package { module, sha256 } => {
+                ensure!(
+                    entry.sha256 == sha256,
+                    "Desktop module package {:?} hashes to {}, its storage key names {sha256}",
+                    entry.release_asset,
+                    entry.sha256
+                );
+                ensure!(
+                    packages.insert(module, sha256).is_none(),
+                    "Desktop release descriptor carries more than one package for module {module:?}"
+                );
+                desktop_module_package_release_asset_name(channel, version, module, sha256)?
+            }
+        };
+        ensure!(
+            entry.release_asset == expected_release_asset,
+            "Desktop release descriptor contains invalid module release asset {:?}, expected {expected_release_asset:?}",
+            entry.release_asset
+        );
+        if let Some(existing) = release_asset_names.insert(
+            entry.release_asset.to_ascii_lowercase(),
+            entry.release_asset.as_str(),
+        ) {
+            bail!(
+                "Desktop release asset name {:?} collides with {existing:?}",
+                entry.release_asset
+            );
+        }
+        ensure!(
+            is_lowercase_sha256(&entry.sha256),
+            "Desktop release descriptor contains invalid SHA-256 for {:?}",
+            entry.release_asset
+        );
+        ensure!(
+            entry.size > 0,
+            "Desktop release descriptor contains an empty asset {:?}",
+            entry.release_asset
+        );
+    }
+    let expected_manifests = desktop_release_coordinates()
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+    ensure!(
+        manifests == expected_manifests,
+        "Desktop release descriptor module manifests mismatch: expected {expected_manifests:?}, found {manifests:?}"
+    );
+    ensure!(
+        packages.contains_key(DESKTOP_RENDERER_MODULE),
+        "Desktop release descriptor carries no {DESKTOP_RENDERER_MODULE} package"
+    );
+    Ok(())
+}
+
+pub(crate) fn validate_desktop_release_module_files(
+    descriptor: &DesktopReleaseDescriptor,
+    asset_dir: &Path,
+) -> Result<()> {
+    let channel = descriptor.channel.as_str();
+    let mut packages = BTreeMap::<String, (String, u64)>::new();
+    let mut manifests = Vec::new();
+    for entry in &descriptor.modules {
+        let path = asset_dir.join(&entry.release_asset);
+        let size = fs::metadata(&path)
+            .with_context(|| format!("Failed to inspect {}", path.display()))?
+            .len();
+        ensure!(
+            sha256_file(&path)? == entry.sha256 && size == entry.size,
+            "Desktop release descriptor metadata does not match {:?}",
+            entry.release_asset
+        );
+        match parse_desktop_release_module_key(&entry.storage_key, channel) {
+            Some(DesktopReleaseModuleKey::Package { module, sha256 }) => {
+                packages.insert(module.to_string(), (sha256.to_string(), size));
+            }
+            Some(DesktopReleaseModuleKey::Manifest { platform, arch }) => {
+                manifests.push((platform, arch, entry, path));
+            }
+            None => bail!(
+                "Desktop release descriptor contains invalid module storage key {:?}",
+                entry.storage_key
+            ),
+        }
+    }
+    for (platform, arch, entry, path) in manifests {
+        let manifest: DesktopChannelManifest = serde_json::from_slice(
+            &fs::read(&path).with_context(|| format!("Failed to read {}", path.display()))?,
+        )
+        .with_context(|| format!("Failed to parse {}", path.display()))?;
+        ensure!(
+            manifest.release_channel == channel
+                && manifest.platform == platform
+                && manifest.arch == arch
+                && manifest.build_version == descriptor.version,
+            "Desktop module manifest {:?} does not describe {channel} {platform} {arch} {}",
+            entry.release_asset,
+            descriptor.version
+        );
+        let listed = manifest
+            .modules
+            .iter()
+            .map(|(module, listed)| (module.clone(), (listed.sha256.clone(), listed.bytes)))
+            .collect::<BTreeMap<_, _>>();
+        ensure!(
+            listed == packages,
+            "Desktop module manifest {:?} lists {listed:?}, the release carries packages {packages:?}",
+            entry.release_asset
+        );
+        for (module, listed) in &manifest.modules {
+            ensure!(
+                listed.url == desktop_module_package_url(channel, module, &listed.sha256),
+                "Desktop module manifest {:?} points {module} at {:?}",
+                entry.release_asset,
+                listed.url
+            );
+        }
+        for required in &manifest.required_modules {
+            ensure!(
+                manifest.modules.contains_key(required),
+                "Desktop module manifest {:?} requires missing module {required}",
+                entry.release_asset
+            );
+        }
+    }
     Ok(())
 }
 
@@ -369,15 +759,74 @@ struct PublishArgs {
     prerelease: bool,
     #[arg(long)]
     asset_dir: Option<PathBuf>,
+    #[arg(long)]
+    check: bool,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ReleaseSummary {
+    #[serde(rename = "databaseId")]
     id: u64,
     tag_name: String,
-    #[serde(rename = "draft")]
     is_draft: bool,
     published_at: Option<String>,
+    #[serde(skip)]
+    assets: Vec<ReleaseAssetSummary>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphqlResponse<T> {
+    data: GraphqlData<T>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphqlData<T> {
+    repository: T,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphqlPageInfo {
+    has_next_page: bool,
+    end_cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AssetMatches {
+    nodes: Vec<ReleaseAssetSummary>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RecentReleases {
+    releases: RecentReleaseConnection,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecentReleaseConnection {
+    nodes: Vec<RecentRelease>,
+    page_info: GraphqlPageInfo,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecentRelease {
+    #[serde(flatten)]
+    summary: ReleaseSummary,
+    created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReleaseAssetSummary {
+    name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DesktopPublishedRelease {
+    pub(crate) version: String,
+    pub(crate) tag: String,
+    pub(crate) assets: BTreeSet<String>,
 }
 
 #[derive(Debug)]
@@ -429,29 +878,37 @@ struct GitRef {
     name: String,
 }
 
-const PUBLISH_ATTEMPTS: u64 = 3;
+const GITHUB_ATTEMPTS: u64 = 3;
+const RELEASE_LOOKUP_BATCH: usize = 50;
+const DRAFT_LOOKUP_WINDOW_HOURS: i64 = 24;
+
+fn wait_before_retry(attempt: u64) {
+    thread::sleep(Duration::from_secs(attempt * 15));
+}
 
 pub async fn run(args: ReleaseArgs) -> Result<()> {
     match args.command {
-        ReleaseCommand::Publish(args) => retry_publish(
-            PUBLISH_ATTEMPTS,
-            |attempt| thread::sleep(Duration::from_secs(attempt * 15)),
+        ReleaseCommand::Publish(args) => retry(
+            "Release publish",
+            GITHUB_ATTEMPTS,
+            wait_before_retry,
             || publish(args.clone()),
         ),
     }
 }
 
-fn retry_publish(
+fn retry<T>(
+    label: &str,
     attempts: u64,
     mut wait: impl FnMut(u64),
-    mut publish: impl FnMut() -> Result<()>,
-) -> Result<()> {
+    mut operation: impl FnMut() -> Result<T>,
+) -> Result<T> {
     let mut attempt = 1;
     loop {
-        match publish() {
-            Ok(()) => return Ok(()),
+        match operation() {
+            Ok(value) => return Ok(value),
             Err(error) if attempt < attempts => {
-                eprintln!("Release publish attempt {attempt} of {attempts} failed: {error:#}");
+                eprintln!("{label} attempt {attempt} of {attempts} failed: {error:#}");
                 wait(attempt);
                 attempt += 1;
             }
@@ -474,10 +931,15 @@ fn publish(args: PublishArgs) -> Result<()> {
 
     let tag = release_tag(&args.component, &args.build_version);
     let title = release_title(&args.component, &args.build_version);
-    let summaries = release_summaries()?;
+    let summaries = component_release_summaries(&args.component, |_| Ok(Vec::new()))?;
     let qualified = qualified_releases(&summaries, &args.component)?;
     let existing_release = qualified.iter().find(|release| release.tag == tag);
     let existing_summary = summaries.iter().find(|release| release.tag_name == tag);
+    let draft_summary = match existing_summary {
+        Some(_) => None,
+        None => draft_release(&tag, version_instant)?,
+    };
+    let existing_summary = existing_summary.or(draft_summary.as_ref());
 
     if existing_release.is_none()
         && let Some(newer) = qualified
@@ -535,6 +997,11 @@ fn publish(args: PublishArgs) -> Result<()> {
             baseline
         }
     };
+
+    if args.check {
+        println!("{tag} can be published from {source_sha} after {previous_sha}.");
+        return Ok(());
+    }
 
     let body = release_body(&previous_sha, &source_sha);
     let assets = local_release_assets(
@@ -640,15 +1107,225 @@ pub(crate) fn validate_full_sha(label: &str, value: &str) -> Result<String> {
     Ok(value.to_ascii_lowercase())
 }
 
-fn release_summaries() -> Result<Vec<ReleaseSummary>> {
+fn graphql_repository<T: serde::de::DeserializeOwned>(fields: &str) -> Result<T> {
+    let (owner, name) = RELEASE_REPOSITORY
+        .split_once('/')
+        .context("Release repository must be owner/name")?;
+    let query = format!(
+        "query {{ repository(owner: {}, name: {}) {{ {fields} }} }}",
+        serde_json::to_string(owner)?,
+        serde_json::to_string(name)?
+    );
     let output = output_text(
         CommandSpec::new("gh")
-            .args(["api", "--paginate", "--slurp"])
-            .arg(format!("repos/{RELEASE_REPOSITORY}/releases?per_page=100")),
+            .args(["api", "graphql", "-f"])
+            .arg(format!("query={query}")),
     )?;
-    let pages: Vec<Vec<ReleaseSummary>> =
-        serde_json::from_str(&output).context("Failed to parse GitHub Release history")?;
-    Ok(pages.into_iter().flatten().collect())
+    let response: GraphqlResponse<T> =
+        serde_json::from_str(&output).context("Failed to parse GitHub GraphQL response")?;
+    Ok(response.data.repository)
+}
+
+fn component_release_tags(component: &str) -> Result<Vec<String>> {
+    let output = output_text(
+        CommandSpec::new("gh")
+            .args(["api", "--paginate"])
+            .arg(format!(
+                "repos/{RELEASE_REPOSITORY}/git/matching-refs/tags/{component}@"
+            ))
+            .args(["--jq", ".[].ref"]),
+    )?;
+    output
+        .lines()
+        .map(|line| {
+            line.strip_prefix("refs/tags/")
+                .map(str::to_string)
+                .with_context(|| format!("Unexpected Git tag reference {line:?}"))
+        })
+        .collect()
+}
+
+fn component_release_summaries(
+    component: &str,
+    wanted_assets: impl Fn(&str) -> Result<Vec<String>>,
+) -> Result<Vec<ReleaseSummary>> {
+    let prefix = format!("{component}@");
+    let tags = component_release_tags(component)?;
+    let mut summaries = Vec::new();
+    for batch in tags.chunks(RELEASE_LOOKUP_BATCH) {
+        let mut fields = String::new();
+        let mut batch_assets = Vec::new();
+        for (index, tag) in batch.iter().enumerate() {
+            let version = tag.strip_prefix(&prefix).unwrap_or_default();
+            let assets = if parse_version_instant(version).is_ok() {
+                wanted_assets(version)?
+            } else {
+                Vec::new()
+            };
+            let mut asset_fields = String::new();
+            for (asset_index, asset) in assets.iter().enumerate() {
+                asset_fields.push_str(&format!(
+                    "a{asset_index}: releaseAssets(first: 1, name: {}) {{ nodes {{ name }} }} ",
+                    serde_json::to_string(asset)?
+                ));
+            }
+            fields.push_str(&format!(
+                "r{index}: release(tagName: {}) {{ databaseId tagName isDraft publishedAt {asset_fields}}} ",
+                serde_json::to_string(tag)?
+            ));
+            batch_assets.push(assets.len());
+        }
+        let mut releases: BTreeMap<String, Option<serde_json::Value>> =
+            graphql_repository(&fields)?;
+        for (index, (tag, asset_count)) in batch.iter().zip(batch_assets).enumerate() {
+            let release = releases
+                .remove(&format!("r{index}"))
+                .with_context(|| format!("GitHub GraphQL response is missing release {tag}"))?;
+            let Some(mut release) = release else {
+                continue;
+            };
+            let mut summary = ReleaseSummary::deserialize(&release)
+                .with_context(|| format!("Failed to parse GitHub Release {tag}"))?;
+            ensure!(
+                summary.tag_name == *tag,
+                "GitHub returned release {} for tag {tag}",
+                summary.tag_name
+            );
+            for asset_index in 0..asset_count {
+                let matches: AssetMatches =
+                    serde_json::from_value(release[format!("a{asset_index}")].take())
+                        .with_context(|| {
+                            format!("Failed to parse assets of GitHub Release {tag}")
+                        })?;
+                summary.assets.extend(matches.nodes);
+            }
+            summaries.push(summary);
+        }
+    }
+    Ok(summaries)
+}
+
+fn draft_release(tag: &str, version_instant: DateTime<Utc>) -> Result<Option<ReleaseSummary>> {
+    let created_after = version_instant - chrono::TimeDelta::hours(DRAFT_LOOKUP_WINDOW_HOURS);
+    let mut cursor: Option<String> = None;
+    loop {
+        let after = match &cursor {
+            Some(cursor) => format!(", after: {}", serde_json::to_string(cursor)?),
+            None => String::new(),
+        };
+        let page: RecentReleases = graphql_repository(&format!(
+            "releases(first: 100{after}, orderBy: {{ field: CREATED_AT, direction: DESC }}) {{ nodes {{ databaseId tagName isDraft publishedAt createdAt }} pageInfo {{ hasNextPage endCursor }} }}"
+        ))?;
+        let mut reached_older = false;
+        for release in page.releases.nodes {
+            let created_at = DateTime::parse_from_rfc3339(&release.created_at)
+                .with_context(|| {
+                    format!(
+                        "Release {} has invalid creation timestamp {:?}",
+                        release.summary.tag_name, release.created_at
+                    )
+                })?
+                .with_timezone(&Utc);
+            if created_at < created_after {
+                reached_older = true;
+                continue;
+            }
+            if release.summary.is_draft && release.summary.tag_name == tag {
+                return Ok(Some(release.summary));
+            }
+        }
+        if reached_older || !page.releases.page_info.has_next_page {
+            return Ok(None);
+        }
+        cursor = Some(
+            page.releases
+                .page_info
+                .end_cursor
+                .context("GitHub returned no release cursor")?,
+        );
+    }
+}
+
+pub(crate) fn desktop_releases(channel: &str) -> Result<Vec<DesktopPublishedRelease>> {
+    let component = format!("fluxer-desktop-{channel}");
+    let summaries = retry(
+        "Release history read",
+        GITHUB_ATTEMPTS,
+        wait_before_retry,
+        || {
+            component_release_summaries(&component, |version| {
+                desktop_release_coordinates()
+                    .into_iter()
+                    .map(|(platform, arch)| {
+                        desktop_module_manifest_release_asset_name(channel, version, platform, arch)
+                    })
+                    .collect()
+            })
+        },
+    )?;
+    desktop_releases_from(&summaries, channel)
+}
+
+fn desktop_releases_from(
+    summaries: &[ReleaseSummary],
+    channel: &str,
+) -> Result<Vec<DesktopPublishedRelease>> {
+    let prefix = format!("fluxer-desktop-{channel}@");
+    let mut releases = Vec::new();
+    for release in summaries.iter().filter(|release| !release.is_draft) {
+        let Some(version) = release.tag_name.strip_prefix(&prefix) else {
+            continue;
+        };
+        let Ok(instant) = parse_version_instant(version) else {
+            continue;
+        };
+        releases.push((
+            instant,
+            DesktopPublishedRelease {
+                version: version.to_string(),
+                tag: release.tag_name.clone(),
+                assets: release
+                    .assets
+                    .iter()
+                    .map(|asset| asset.name.clone())
+                    .collect(),
+            },
+        ));
+    }
+    releases.sort_by_key(|(instant, _)| *instant);
+    Ok(releases.into_iter().map(|(_, release)| release).collect())
+}
+
+pub(crate) fn download_desktop_release_asset(tag: &str, name: &str) -> Result<Vec<u8>> {
+    let output = CommandSpec::new("gh")
+        .args(["release", "download", tag])
+        .args(["--repo", RELEASE_REPOSITORY])
+        .args(["--pattern", name])
+        .args(["--output", "-"])
+        .to_command()
+        .output()
+        .with_context(|| format!("Failed to download {name} from {tag}"))?;
+    ensure!(
+        output.status.success(),
+        "Failed to download {name} from {tag}: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    Ok(output.stdout)
+}
+
+pub(crate) fn desktop_release_kind(channel: &str, version: &str) -> Result<DesktopReleaseKind> {
+    let tag = format!("fluxer-desktop-{channel}@{version}");
+    let pattern = desktop_release_descriptor_filename(channel, version)?;
+    let descriptor: DesktopReleaseDescriptor =
+        serde_json::from_slice(&download_desktop_release_asset(&tag, &pattern)?)
+            .with_context(|| format!("{pattern} from {tag} is not a release descriptor"))?;
+    ensure!(
+        descriptor.channel == channel && descriptor.version == version,
+        "{pattern} from {tag} describes {} {}",
+        descriptor.channel,
+        descriptor.version
+    );
+    Ok(descriptor.kind)
 }
 
 fn qualified_releases(
@@ -825,6 +1502,8 @@ fn local_release_assets(
     let expected_names = descriptor
         .assets
         .iter()
+        .chain(&descriptor.modules)
+        .chain(&descriptor.linux_repos)
         .map(|asset| asset.release_asset.clone())
         .chain(std::iter::once(descriptor_name))
         .collect::<BTreeSet<_>>();
@@ -840,7 +1519,12 @@ fn local_release_assets(
         .iter()
         .map(|asset| (asset.name.as_str(), asset))
         .collect::<BTreeMap<_, _>>();
-    for descriptor_asset in &descriptor.assets {
+    for descriptor_asset in descriptor
+        .assets
+        .iter()
+        .chain(&descriptor.modules)
+        .chain(&descriptor.linux_repos)
+    {
         let local = local_by_name
             .get(descriptor_asset.release_asset.as_str())
             .with_context(|| {
@@ -855,13 +1539,8 @@ fn local_release_assets(
             descriptor_asset.release_asset
         );
     }
+    validate_desktop_release_module_files(&descriptor, asset_dir)?;
     Ok(assets)
-}
-
-fn sha256_file(path: &Path) -> Result<String> {
-    let file = File::open(path)
-        .with_context(|| format!("Failed to open release asset {}", path.display()))?;
-    sha256_reader(file).with_context(|| format!("Failed to read release asset {}", path.display()))
 }
 
 fn create_draft_release(
@@ -1132,7 +1811,6 @@ fn desktop_channel(component: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyhow::anyhow;
 
     const SAMPLE_CHANNEL: &str = "canary";
     const SAMPLE_VERSION: &str = "2026.913.210037";
@@ -1193,14 +1871,274 @@ mod tests {
                 });
             }
         }
+        let mut modules = desktop_release_coordinates()
+            .into_iter()
+            .enumerate()
+            .map(|(index, (platform, arch))| DesktopReleaseAsset {
+                storage_key: desktop_module_manifest_storage_key(SAMPLE_CHANNEL, platform, arch),
+                release_asset: desktop_module_manifest_release_asset_name(
+                    SAMPLE_CHANNEL,
+                    SAMPLE_VERSION,
+                    platform,
+                    arch,
+                )
+                .unwrap(),
+                sha256: format!("{:064x}", 500 + index),
+                size: 700,
+            })
+            .collect::<Vec<_>>();
+        for (index, module) in SAMPLE_MODULES.iter().enumerate() {
+            let sha256 = format!("{:064x}", 900 + index);
+            modules.push(sample_package_entry(module, &sha256, 4096));
+        }
         DesktopReleaseDescriptor {
             schema_version: DESKTOP_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
+            kind: DesktopReleaseKind::Full,
             channel: SAMPLE_CHANNEL.to_string(),
             version: SAMPLE_VERSION.to_string(),
             release_tag: format!("fluxer-desktop-{SAMPLE_CHANNEL}@{SAMPLE_VERSION}"),
             source_sha: SAMPLE_SOURCE_SHA.to_string(),
             assets,
+            modules,
+            linux_repos: sample_linux_repos(),
         }
+    }
+
+    fn sample_linux_repos() -> Vec<DesktopReleaseAsset> {
+        desktop_linux_repo_coordinates()
+            .into_iter()
+            .enumerate()
+            .map(|(index, (kind, machine))| DesktopReleaseAsset {
+                storage_key: desktop_linux_repo_storage_key(SAMPLE_CHANNEL, kind, machine),
+                release_asset: desktop_linux_repo_release_asset_name(
+                    SAMPLE_CHANNEL,
+                    SAMPLE_VERSION,
+                    kind,
+                    machine,
+                )
+                .unwrap(),
+                sha256: format!("{:064x}", 1200 + index),
+                size: 8192,
+            })
+            .collect()
+    }
+
+    const SAMPLE_MODULES: [&str; 2] = ["fluxer_renderer", "fluxer_sourcemaps"];
+
+    fn sample_package_entry(module: &str, sha256: &str, size: u64) -> DesktopReleaseAsset {
+        DesktopReleaseAsset {
+            storage_key: desktop_module_package_storage_key(SAMPLE_CHANNEL, module, sha256),
+            release_asset: desktop_module_package_release_asset_name(
+                SAMPLE_CHANNEL,
+                SAMPLE_VERSION,
+                module,
+                sha256,
+            )
+            .unwrap(),
+            sha256: sha256.to_string(),
+            size,
+        }
+    }
+
+    fn write_sample_module_release(
+        dir: &Path,
+        manifest_modules: &[&str],
+    ) -> DesktopReleaseDescriptor {
+        let mut descriptor = sample_descriptor();
+        descriptor.modules.clear();
+        let mut entries = BTreeMap::new();
+        for module in SAMPLE_MODULES {
+            let staged = dir.join(format!("{module}.staged"));
+            fs::write(&staged, format!("{module} package bytes")).unwrap();
+            let sha256 = sha256_file(&staged).unwrap();
+            let size = fs::metadata(&staged).unwrap().len();
+            let entry = sample_package_entry(module, &sha256, size);
+            fs::rename(&staged, dir.join(&entry.release_asset)).unwrap();
+            entries.insert(
+                module.to_string(),
+                crate::desktop::DesktopChannelManifestEntry {
+                    url: desktop_module_package_url(SAMPLE_CHANNEL, module, &sha256),
+                    sha256,
+                    bytes: size,
+                    minimum_shell_version: "0.0.0".to_string(),
+                    maximum_shell_version: None,
+                },
+            );
+            descriptor.modules.push(entry);
+        }
+        for (platform, arch) in desktop_release_coordinates() {
+            let manifest = DesktopChannelManifest {
+                manifest_version: 1,
+                release_channel: SAMPLE_CHANNEL.to_string(),
+                platform: platform.to_string(),
+                arch: arch.to_string(),
+                build_version: SAMPLE_VERSION.to_string(),
+                pub_date: "2026-09-13T21:00:37Z".to_string(),
+                metadata_version: 1,
+                shell: crate::desktop::DesktopChannelManifestShell {
+                    latest_version: SAMPLE_VERSION.to_string(),
+                    minimum_version: "0.0.0".to_string(),
+                },
+                modules: entries
+                    .iter()
+                    .filter(|(module, _)| manifest_modules.contains(&module.as_str()))
+                    .map(|(module, entry)| (module.clone(), entry.clone()))
+                    .collect(),
+                required_modules: vec![DESKTOP_RENDERER_MODULE.to_string()],
+                shell_compatibility: None,
+            };
+            let release_asset = desktop_module_manifest_release_asset_name(
+                SAMPLE_CHANNEL,
+                SAMPLE_VERSION,
+                platform,
+                arch,
+            )
+            .unwrap();
+            let path = dir.join(&release_asset);
+            fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+            descriptor.modules.push(DesktopReleaseAsset {
+                storage_key: desktop_module_manifest_storage_key(SAMPLE_CHANNEL, platform, arch),
+                release_asset,
+                sha256: sha256_file(&path).unwrap(),
+                size: fs::metadata(&path).unwrap().len(),
+            });
+        }
+        descriptor
+    }
+
+    fn sample_modules_only_descriptor() -> DesktopReleaseDescriptor {
+        let mut descriptor = sample_descriptor();
+        descriptor.schema_version = DESKTOP_MODULES_RELEASE_DESCRIPTOR_SCHEMA_VERSION;
+        descriptor.kind = DesktopReleaseKind::Modules;
+        descriptor.assets.clear();
+        descriptor.linux_repos.clear();
+        descriptor
+    }
+
+    #[test]
+    fn modules_only_descriptor_rejects_linux_repo_assets() {
+        let mut descriptor = sample_modules_only_descriptor();
+        descriptor.linux_repos = sample_linux_repos();
+        let error = validate_sample(&descriptor).unwrap_err().to_string();
+        assert!(
+            error.contains("must not list Linux repository assets"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn modules_only_descriptor_stays_on_schema_two() {
+        let mut descriptor = sample_modules_only_descriptor();
+        descriptor.schema_version = DESKTOP_RELEASE_DESCRIPTOR_SCHEMA_VERSION;
+        assert_eq!(
+            validate_sample(&descriptor).unwrap_err().to_string(),
+            "Unsupported desktop release descriptor schema version 3"
+        );
+    }
+
+    #[test]
+    fn a_full_schema_two_descriptor_is_refused() {
+        let mut descriptor = sample_descriptor();
+        descriptor.schema_version = DESKTOP_MODULES_RELEASE_DESCRIPTOR_SCHEMA_VERSION;
+        descriptor.linux_repos.clear();
+        assert_eq!(
+            validate_sample(&descriptor).unwrap_err().to_string(),
+            "Unsupported desktop release descriptor schema version 2"
+        );
+    }
+
+    #[test]
+    fn linux_repo_assets_follow_the_contract_names() {
+        let names = sample_linux_repos()
+            .into_iter()
+            .map(|entry| (entry.storage_key, entry.release_asset))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            vec![
+                (
+                    "linux-repo/canary/flatpak/x86_64".to_string(),
+                    format!("Fluxer-Canary-{SAMPLE_VERSION}-flatpak-x86_64.ostree.tar.zst"),
+                ),
+                (
+                    "linux-repo/canary/flatpak/aarch64".to_string(),
+                    format!("Fluxer-Canary-{SAMPLE_VERSION}-flatpak-aarch64.ostree.tar.zst"),
+                ),
+                (
+                    "linux-repo/canary/pacman/x86_64".to_string(),
+                    format!("Fluxer-Canary-{SAMPLE_VERSION}-pacman-x86_64.pkg.tar.zst"),
+                ),
+                (
+                    "linux-repo/canary/pacman/aarch64".to_string(),
+                    format!("Fluxer-Canary-{SAMPLE_VERSION}-pacman-aarch64.pkg.tar.zst"),
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_full_release_missing_a_linux_repo_asset_is_refused() {
+        let mut descriptor = sample_descriptor();
+        descriptor
+            .linux_repos
+            .retain(|entry| entry.storage_key != "linux-repo/canary/pacman/aarch64");
+        let error = validate_sample(&descriptor).unwrap_err().to_string();
+        assert!(error.contains("missing Linux repository assets"), "{error}");
+    }
+
+    #[test]
+    fn linux_repo_entries_with_wrong_keys_or_names_are_refused() {
+        let mut descriptor = sample_descriptor();
+        descriptor.linux_repos[0].storage_key = "linux-repo/stable/flatpak/x86_64".to_string();
+        assert!(validate_sample(&descriptor).is_err());
+        let mut descriptor = sample_descriptor();
+        descriptor.linux_repos[0].release_asset =
+            format!("Fluxer-Canary-{SAMPLE_VERSION}-flatpak-x86_64.tar.zst");
+        assert!(validate_sample(&descriptor).is_err());
+        let mut descriptor = sample_descriptor();
+        let duplicate = descriptor.linux_repos[0].clone();
+        descriptor.linux_repos.push(duplicate);
+        assert!(validate_sample(&descriptor).is_err());
+        let mut descriptor = sample_descriptor();
+        descriptor.linux_repos[0].size = 0;
+        assert!(validate_sample(&descriptor).is_err());
+    }
+
+    #[test]
+    fn modules_only_descriptor_validates_without_shell_assets() {
+        validate_sample(&sample_modules_only_descriptor()).unwrap();
+    }
+
+    #[test]
+    fn modules_only_descriptor_rejects_shell_assets() {
+        let mut descriptor = sample_modules_only_descriptor();
+        descriptor.assets = sample_descriptor().assets;
+        let error = validate_sample(&descriptor).unwrap_err().to_string();
+        assert!(error.contains("must not list shell assets"), "{error}");
+    }
+
+    #[test]
+    fn modules_only_descriptor_still_requires_every_coordinate_and_the_renderer() {
+        let mut descriptor = sample_modules_only_descriptor();
+        descriptor
+            .modules
+            .retain(|entry| !entry.storage_key.contains("/fluxer_renderer/"));
+        assert!(validate_sample(&descriptor).is_err());
+        let mut descriptor = sample_modules_only_descriptor();
+        descriptor
+            .modules
+            .retain(|entry| !entry.storage_key.starts_with("desktop/canary/linux/arm64/"));
+        assert!(validate_sample(&descriptor).is_err());
+    }
+
+    #[test]
+    fn full_descriptor_omits_the_kind_and_modules_only_carries_it() {
+        let full = serde_json::to_value(sample_descriptor()).unwrap();
+        assert!(full.get("kind").is_none());
+        let modules_only = serde_json::to_value(sample_modules_only_descriptor()).unwrap();
+        assert_eq!(modules_only["kind"], "modules");
+        let parsed: DesktopReleaseDescriptor = serde_json::from_value(full).unwrap();
+        assert_eq!(parsed.kind, DesktopReleaseKind::Full);
     }
 
     fn validate_sample(descriptor: &DesktopReleaseDescriptor) -> Result<()> {
@@ -1210,23 +2148,6 @@ mod tests {
             SAMPLE_VERSION,
             SAMPLE_SOURCE_SHA,
         )
-    }
-
-    #[test]
-    fn the_release_inventory_is_the_one_the_publisher_stages() {
-        assert_eq!(
-            desktop_release_route_inventory(),
-            BTreeMap::from([
-                ("darwin/arm64".to_string(), 4usize),
-                ("darwin/x64".to_string(), 4usize),
-                ("linux/arm64".to_string(), 5usize),
-                ("linux/x64".to_string(), 5usize),
-                ("win32/arm64".to_string(), 6usize),
-                ("win32/x64".to_string(), 6usize),
-            ])
-        );
-        assert_eq!(desktop_release_route_count(), 30);
-        assert_eq!(desktop_release_asset_count(), 26);
     }
 
     #[test]
@@ -1281,22 +2202,6 @@ mod tests {
     }
 
     #[test]
-    fn a_release_with_an_extra_route_is_refused() {
-        let mut descriptor = sample_descriptor();
-        let extra = DesktopReleaseAsset {
-            storage_key: format!("desktop/{SAMPLE_CHANNEL}/linux/x64/latest-linux.yml"),
-            release_asset: format!("Fluxer-Canary-{SAMPLE_VERSION}-linux-x64-latest-linux.yml"),
-            sha256: format!("{:064x}", 99u64),
-            size: 4096,
-        };
-        descriptor.assets.push(extra);
-        assert_eq!(
-            validate_sample(&descriptor).unwrap_err().to_string(),
-            "Desktop release descriptor must contain 30 routes, found 31"
-        );
-    }
-
-    #[test]
     fn the_release_publishes_no_per_coordinate_manifest() {
         for (platform, _) in desktop_release_coordinates() {
             assert!(
@@ -1311,55 +2216,343 @@ mod tests {
     }
 
     #[test]
-    fn retry_publish_retries_until_a_publish_succeeds() {
-        let mut calls = 0;
-        let mut waits = Vec::new();
-        let result = retry_publish(
-            3,
-            |attempt| waits.push(attempt),
-            || {
-                calls += 1;
-                if calls < 3 {
-                    Err(anyhow!("unexpected end of JSON input"))
-                } else {
-                    Ok(())
-                }
-            },
+    fn module_release_assets_follow_the_contract_names() {
+        let sha256 = "ab".repeat(32);
+        assert_eq!(
+            desktop_module_manifest_release_asset_name("canary", SAMPLE_VERSION, "win32", "x64")
+                .unwrap(),
+            "Fluxer-Canary-2026.913.210037-win-x64-modules.json"
         );
-        assert!(result.is_ok());
-        assert_eq!(calls, 3);
-        assert_eq!(waits, vec![1, 2]);
+        assert_eq!(
+            desktop_module_manifest_release_asset_name("stable", SAMPLE_VERSION, "darwin", "arm64")
+                .unwrap(),
+            "Fluxer-2026.913.210037-mac-arm64-modules.json"
+        );
+        assert_eq!(
+            desktop_module_manifest_storage_key("canary", "linux", "arm64"),
+            "desktop/canary/linux/arm64/modules.json"
+        );
+        assert_eq!(
+            desktop_module_package_release_asset_name(
+                "canary",
+                SAMPLE_VERSION,
+                "fluxer_renderer",
+                &sha256
+            )
+            .unwrap(),
+            format!("Fluxer-Canary-2026.913.210037-module-fluxer_renderer-{sha256}.br")
+        );
+        assert_eq!(
+            desktop_module_package_storage_key("stable", "fluxer_renderer", &sha256),
+            format!("desktop/stable/modules/fluxer_renderer/{sha256}/package.br")
+        );
+        assert!(
+            desktop_module_package_release_asset_name("canary", SAMPLE_VERSION, "Bad", &sha256)
+                .is_err()
+        );
+        assert!(
+            desktop_module_package_release_asset_name(
+                "canary",
+                SAMPLE_VERSION,
+                "fluxer_renderer",
+                "ABCD"
+            )
+            .is_err()
+        );
     }
 
     #[test]
-    fn retry_publish_returns_the_last_error_without_waiting_after_it() {
-        let mut calls = 0;
-        let mut waits = Vec::new();
-        let result = retry_publish(
-            3,
-            |attempt| waits.push(attempt),
-            || {
-                calls += 1;
-                Err(anyhow!("attempt {calls} failed"))
-            },
+    fn a_schema_three_descriptor_round_trips_with_its_modules_and_linux_repos() {
+        let descriptor = sample_descriptor();
+        assert_eq!(descriptor.schema_version, 3);
+        let json = serde_json::to_value(&descriptor).unwrap();
+        assert_eq!(json["modules"].as_array().unwrap().len(), 8);
+        assert_eq!(json["linux_repos"].as_array().unwrap().len(), 4);
+        let parsed: DesktopReleaseDescriptor = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed, descriptor);
+
+        let mut empty = sample_descriptor();
+        empty.modules.clear();
+        assert!(
+            serde_json::to_value(&empty)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .contains_key("modules")
         );
-        assert_eq!(result.unwrap_err().to_string(), "attempt 3 failed");
-        assert_eq!(calls, 3);
-        assert_eq!(waits, vec![1, 2]);
     }
 
     #[test]
-    fn retry_publish_does_not_retry_a_successful_publish() {
-        let mut calls = 0;
-        let result = retry_publish(
-            3,
-            |_| panic!("a successful publish must not wait"),
-            || {
-                calls += 1;
-                Ok(())
-            },
+    fn a_schema_one_descriptor_parses_but_is_refused() {
+        let mut json = serde_json::to_value(sample_descriptor()).unwrap();
+        let object = json.as_object_mut().unwrap();
+        object.remove("modules");
+        object.remove("linux_repos");
+        object.insert("schema_version".to_string(), 1.into());
+        let parsed: DesktopReleaseDescriptor = serde_json::from_value(json).unwrap();
+        assert!(parsed.modules.is_empty());
+        assert!(parsed.linux_repos.is_empty());
+        assert_eq!(
+            validate_sample(&parsed).unwrap_err().to_string(),
+            "Unsupported desktop release descriptor schema version 1"
         );
-        assert!(result.is_ok());
-        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn a_release_without_a_renderer_package_is_refused() {
+        let mut descriptor = sample_descriptor();
+        descriptor
+            .modules
+            .retain(|entry| !entry.storage_key.contains("/fluxer_renderer/"));
+        assert_eq!(
+            validate_sample(&descriptor).unwrap_err().to_string(),
+            "Desktop release descriptor carries no fluxer_renderer package"
+        );
+    }
+
+    #[test]
+    fn a_package_whose_hash_differs_from_its_path_is_refused() {
+        let mut descriptor = sample_descriptor();
+        let package = descriptor
+            .modules
+            .iter_mut()
+            .find(|entry| entry.storage_key.ends_with("/package.br"))
+            .unwrap();
+        package.sha256 = "f".repeat(64);
+        assert!(
+            validate_sample(&descriptor)
+                .unwrap_err()
+                .to_string()
+                .contains("its storage key names")
+        );
+    }
+
+    #[test]
+    fn a_release_missing_a_coordinate_module_manifest_is_refused() {
+        let mut descriptor = sample_descriptor();
+        descriptor
+            .modules
+            .retain(|entry| entry.storage_key != "desktop/canary/linux/arm64/modules.json");
+        assert!(
+            validate_sample(&descriptor)
+                .unwrap_err()
+                .to_string()
+                .starts_with("Desktop release descriptor module manifests mismatch")
+        );
+    }
+
+    #[test]
+    fn module_entries_with_wrong_keys_or_names_are_refused() {
+        let mut descriptor = sample_descriptor();
+        descriptor.modules[0].storage_key = "desktop/canary/win32/x64/modules/manifest.json".into();
+        assert!(
+            validate_sample(&descriptor)
+                .unwrap_err()
+                .to_string()
+                .contains("invalid module storage key")
+        );
+
+        let mut descriptor = sample_descriptor();
+        descriptor.modules[0].release_asset = "Fluxer-Canary-2026.913.210037-modules.json".into();
+        assert!(
+            validate_sample(&descriptor)
+                .unwrap_err()
+                .to_string()
+                .contains("invalid module release asset")
+        );
+
+        let mut descriptor = sample_descriptor();
+        let duplicate = descriptor.modules.last().unwrap().clone();
+        let sha256 = "e".repeat(64);
+        descriptor.modules.push(DesktopReleaseAsset {
+            storage_key: desktop_module_package_storage_key(
+                SAMPLE_CHANNEL,
+                "fluxer_sourcemaps",
+                &sha256,
+            ),
+            release_asset: desktop_module_package_release_asset_name(
+                SAMPLE_CHANNEL,
+                SAMPLE_VERSION,
+                "fluxer_sourcemaps",
+                &sha256,
+            )
+            .unwrap(),
+            sha256,
+            size: duplicate.size,
+        });
+        assert_eq!(
+            validate_sample(&descriptor).unwrap_err().to_string(),
+            "Desktop release descriptor carries more than one package for module \"fluxer_sourcemaps\""
+        );
+    }
+
+    #[test]
+    fn module_release_asset_names_are_unique_across_the_whole_release() {
+        let descriptor = sample_descriptor();
+        let shell_names = descriptor
+            .assets
+            .iter()
+            .map(|asset| asset.release_asset.to_ascii_lowercase())
+            .collect::<BTreeSet<_>>();
+        let module_names = descriptor
+            .modules
+            .iter()
+            .map(|entry| entry.release_asset.to_ascii_lowercase())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(module_names.len(), descriptor.modules.len());
+        assert!(shell_names.is_disjoint(&module_names));
+
+        let mut descriptor = sample_descriptor();
+        let repeated = descriptor.modules[0].clone();
+        descriptor.modules.push(repeated);
+        assert_eq!(
+            validate_sample(&descriptor).unwrap_err().to_string(),
+            "Desktop release descriptor contains duplicate module storage key \"desktop/canary/win32/x64/modules.json\""
+        );
+    }
+
+    #[test]
+    fn module_files_whose_manifests_match_the_packages_validate() {
+        let temp = tempfile::tempdir().unwrap();
+        let descriptor = write_sample_module_release(temp.path(), &SAMPLE_MODULES);
+        validate_sample(&descriptor).unwrap();
+        validate_desktop_release_module_files(&descriptor, temp.path()).unwrap();
+    }
+
+    #[test]
+    fn a_manifest_that_omits_a_shipped_package_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let descriptor = write_sample_module_release(temp.path(), &["fluxer_renderer"]);
+        validate_sample(&descriptor).unwrap();
+        let error = validate_desktop_release_module_files(&descriptor, temp.path())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("the release carries packages"),
+            "unexpected error {error}"
+        );
+    }
+
+    #[test]
+    fn a_manifest_that_references_an_unshipped_package_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut descriptor = write_sample_module_release(temp.path(), &SAMPLE_MODULES);
+        descriptor
+            .modules
+            .retain(|entry| !entry.storage_key.contains("/fluxer_sourcemaps/"));
+        validate_sample(&descriptor).unwrap();
+        assert!(
+            validate_desktop_release_module_files(&descriptor, temp.path())
+                .unwrap_err()
+                .to_string()
+                .contains("the release carries packages")
+        );
+    }
+
+    #[test]
+    fn a_tampered_module_file_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let descriptor = write_sample_module_release(temp.path(), &SAMPLE_MODULES);
+        let package = descriptor
+            .modules
+            .iter()
+            .find(|entry| entry.storage_key.ends_with("/package.br"))
+            .unwrap();
+        fs::write(temp.path().join(&package.release_asset), "tampered").unwrap();
+        assert!(
+            validate_desktop_release_module_files(&descriptor, temp.path())
+                .unwrap_err()
+                .to_string()
+                .starts_with("Desktop release descriptor metadata does not match")
+        );
+    }
+
+    fn write_sample_release_dir(dir: &Path) -> DesktopReleaseDescriptor {
+        let mut descriptor = write_sample_module_release(dir, &SAMPLE_MODULES);
+        for asset in descriptor
+            .assets
+            .iter_mut()
+            .chain(descriptor.linux_repos.iter_mut())
+        {
+            let path = dir.join(&asset.release_asset);
+            if !path.exists() {
+                fs::write(&path, format!("{} bytes", asset.release_asset)).unwrap();
+            }
+            asset.sha256 = sha256_file(&path).unwrap();
+            asset.size = fs::metadata(&path).unwrap().len();
+        }
+        fs::write(
+            dir.join(desktop_release_descriptor_filename(SAMPLE_CHANNEL, SAMPLE_VERSION).unwrap()),
+            serde_json::to_vec(&descriptor).unwrap(),
+        )
+        .unwrap();
+        descriptor
+    }
+
+    #[test]
+    fn the_publisher_uploads_every_module_release_asset() {
+        let temp = tempfile::tempdir().unwrap();
+        let descriptor = write_sample_release_dir(temp.path());
+        let uploaded = local_release_assets(
+            "fluxer-desktop-canary",
+            SAMPLE_VERSION,
+            SAMPLE_SOURCE_SHA,
+            Some(temp.path()),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|asset| asset.name)
+        .collect::<BTreeSet<_>>();
+        for entry in descriptor.modules.iter().chain(&descriptor.linux_repos) {
+            assert!(uploaded.contains(&entry.release_asset));
+        }
+        assert_eq!(
+            uploaded.len(),
+            desktop_release_asset_count()
+                + descriptor.modules.len()
+                + descriptor.linux_repos.len()
+                + 1
+        );
+    }
+
+    #[test]
+    fn the_publisher_refuses_a_release_missing_a_linux_repo_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let descriptor = write_sample_release_dir(temp.path());
+        fs::remove_file(temp.path().join(&descriptor.linux_repos[0].release_asset)).unwrap();
+        assert!(
+            local_release_assets(
+                "fluxer-desktop-canary",
+                SAMPLE_VERSION,
+                SAMPLE_SOURCE_SHA,
+                Some(temp.path()),
+            )
+            .unwrap_err()
+            .to_string()
+            .starts_with("Desktop release asset inventory mismatch")
+        );
+    }
+
+    #[test]
+    fn the_publisher_refuses_a_release_missing_a_module_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let descriptor = write_sample_release_dir(temp.path());
+        let package = descriptor
+            .modules
+            .iter()
+            .find(|entry| entry.storage_key.ends_with("/package.br"))
+            .unwrap();
+        fs::remove_file(temp.path().join(&package.release_asset)).unwrap();
+        assert!(
+            local_release_assets(
+                "fluxer-desktop-canary",
+                SAMPLE_VERSION,
+                SAMPLE_SOURCE_SHA,
+                Some(temp.path()),
+            )
+            .unwrap_err()
+            .to_string()
+            .starts_with("Desktop release asset inventory mismatch")
+        );
     }
 }

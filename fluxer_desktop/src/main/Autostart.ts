@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import {BUILD_CHANNEL} from '@electron/common/BuildChannel';
 import {
 	DESKTOP_APP_NAME,
 	LEGACY_LINUX_DESKTOP_ENTRY_ID,
@@ -13,11 +14,18 @@ import {
 	WINDOWS_LEGACY_APP_USER_MODEL_IDS,
 } from '@electron/common/DesktopIdentity';
 import {isPortableMode} from '@electron/common/UserDataPath';
+import {writeFileAtomically} from '@electron/main/AtomicFile';
+import {AUTOSTART_LAUNCH_ARG} from '@electron/main/AutostartLaunch';
 import {getLinuxPortalsMode} from '@electron/main/LaunchOptions';
-import {GENERATED_MARKER} from '@electron/main/LinuxDesktopEntry';
+import {
+	escapeDesktopValue as escapeDesktopEntry,
+	GENERATED_MARKER,
+	quoteExecArg as quoteDesktopExecArg,
+} from '@electron/main/LinuxDesktopEntry';
 import {getStableLinuxLaunchPath} from '@electron/main/LinuxLaunchPath';
 import {isFlatpakRuntime} from '@electron/main/LinuxSandbox';
 import {t} from '@electron/main/MainI18n';
+import {loadOptionalNativeAddon} from '@electron/main/NativeAddon';
 import {app, ipcMain} from 'electron';
 import log from 'electron-log';
 
@@ -30,6 +38,7 @@ function getInitializedFilePath(): string {
 }
 
 function isInitialized(): boolean {
+	if (BUILD_CHANNEL === 'development') return true;
 	try {
 		return fs.existsSync(getInitializedFilePath());
 	} catch {
@@ -49,21 +58,34 @@ function getFlatpakAutostartStatePath(): string {
 	return path.join(app.getPath('userData'), FLATPAK_AUTOSTART_STATE_FILE);
 }
 
-function readFlatpakAutostartState(): boolean {
+interface FlatpakAutostartState {
+	enabled?: unknown;
+	commandline?: unknown;
+}
+
+function readFlatpakAutostartStateFile(): FlatpakAutostartState {
 	try {
-		const raw = fs.readFileSync(getFlatpakAutostartStatePath(), 'utf8');
-		const parsed = JSON.parse(raw) as {enabled?: unknown};
-		return parsed.enabled === true;
+		return JSON.parse(fs.readFileSync(getFlatpakAutostartStatePath(), 'utf8')) as FlatpakAutostartState;
 	} catch {
-		return false;
+		return {};
 	}
+}
+
+function readFlatpakAutostartState(): boolean {
+	return readFlatpakAutostartStateFile().enabled === true;
 }
 
 async function writeFlatpakAutostartState(enabled: boolean): Promise<void> {
 	try {
 		const statePath = getFlatpakAutostartStatePath();
 		await fs.promises.mkdir(path.dirname(statePath), {recursive: true});
-		await fs.promises.writeFile(statePath, JSON.stringify({version: 1, enabled, updatedAt: new Date().toISOString()}), {
+		const state = {
+			version: 1,
+			enabled,
+			...(enabled ? {commandline: getFlatpakAutostartCommandline()} : {}),
+			updatedAt: new Date().toISOString(),
+		};
+		await fs.promises.writeFile(statePath, JSON.stringify(state), {
 			encoding: 'utf8',
 			mode: 0o600,
 		});
@@ -79,7 +101,6 @@ const APP_NAME = DESKTOP_APP_NAME;
 const LINUX_DESKTOP_FILE_BASENAME = `${LINUX_DESKTOP_ENTRY_ID}.desktop`;
 const LINUX_STARTUP_WM_CLASS = LINUX_DESKTOP_ENTRY_ID;
 const LEGACY_LINUX_DESKTOP_FILE_BASENAME = `${LEGACY_LINUX_DESKTOP_ENTRY_ID}.desktop`;
-const AUTOSTART_LAUNCH_ARG = '--autostart';
 
 interface AutoLaunchConfig {
 	name: string;
@@ -106,39 +127,6 @@ interface LinuxPortalsBinding {
 	loadError: Error | null;
 }
 
-let cachedWinShellBinding: WinShellBinding | null | undefined;
-let cachedLinuxPortalsBinding: LinuxPortalsBinding | null | undefined;
-
-function loadWinShell(): WinShellBinding | null {
-	if (!isWindows) return null;
-	if (cachedWinShellBinding !== undefined) return cachedWinShellBinding;
-	try {
-		cachedWinShellBinding = requireModule('@fluxer/win-shell') as WinShellBinding;
-	} catch (error) {
-		log.warn('[Autostart] Failed to load @fluxer/win-shell:', error);
-		cachedWinShellBinding = null;
-	}
-	if (cachedWinShellBinding?.loadError) {
-		log.warn('[Autostart] @fluxer/win-shell load error:', cachedWinShellBinding.loadError);
-	}
-	return cachedWinShellBinding;
-}
-
-function loadLinuxPortals(): LinuxPortalsBinding | null {
-	if (!isLinux || getLinuxPortalsMode(process.argv) === 'off') return null;
-	if (cachedLinuxPortalsBinding !== undefined) return cachedLinuxPortalsBinding;
-	try {
-		cachedLinuxPortalsBinding = requireModule('@fluxer/linux-portals') as LinuxPortalsBinding;
-	} catch (error) {
-		log.warn('[Autostart] Failed to load @fluxer/linux-portals:', error);
-		cachedLinuxPortalsBinding = null;
-	}
-	if (cachedLinuxPortalsBinding?.loadError) {
-		log.warn('[Autostart] @fluxer/linux-portals load error:', cachedLinuxPortalsBinding.loadError);
-	}
-	return cachedLinuxPortalsBinding;
-}
-
 function getWindowsLoginItemPath(): string {
 	if (!isWindows) {
 		return process.execPath;
@@ -153,9 +141,17 @@ function getWindowsLoginItemPath(): string {
 }
 
 function getAutoLaunchConfig(): AutoLaunchConfig {
+	let launchPath: string;
+	if (isWindows) {
+		launchPath = getWindowsLoginItemPath();
+	} else if (isLinux) {
+		launchPath = getStableLinuxLaunchPath();
+	} else {
+		launchPath = process.execPath;
+	}
 	return {
 		name: isWindows ? WINDOWS_APP_USER_MODEL_ID : APP_NAME,
-		path: isWindows ? getWindowsLoginItemPath() : isLinux ? getStableLinuxLaunchPath() : process.execPath,
+		path: launchPath,
 		args: [AUTOSTART_LAUNCH_ARG],
 	};
 }
@@ -284,17 +280,6 @@ async function isWindowsAutostartEnabled(): Promise<boolean> {
 	return false;
 }
 
-export function isAutostartLaunch(): boolean {
-	if (process.argv.includes(AUTOSTART_LAUNCH_ARG)) {
-		return true;
-	}
-	if (isMac) {
-		const settings = app.getLoginItemSettings();
-		return Boolean(settings.wasOpenedAtLogin);
-	}
-	return false;
-}
-
 function getLinuxAutostartDir(): string {
 	const xdgConfigHome = process.env.XDG_CONFIG_HOME;
 	const base = xdgConfigHome && xdgConfigHome.length > 0 ? xdgConfigHome : path.join(os.homedir(), '.config');
@@ -303,14 +288,6 @@ function getLinuxAutostartDir(): string {
 
 function getLinuxDesktopFilePath(): string {
 	return path.join(getLinuxAutostartDir(), LINUX_DESKTOP_FILE_BASENAME);
-}
-
-function escapeDesktopEntry(value: string): string {
-	return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\t/g, '\\t').replace(/\r/g, '\\r');
-}
-
-function quoteDesktopExecArg(value: string): string {
-	return `"${value.replace(/(["\\$`])/g, '\\$1')}"`;
 }
 
 function tryParseDesktopEntry(contents: string): Map<string, string> {
@@ -423,14 +400,11 @@ async function enableLinuxAutostart(): Promise<void> {
 async function writeLinuxAutostartFile(contents: string): Promise<void> {
 	const dir = getLinuxAutostartDir();
 	const filePath = getLinuxDesktopFilePath();
-	const tempPath = `${filePath}.${process.pid}.tmp`;
 	try {
 		await fs.promises.mkdir(dir, {recursive: true, mode: 0o700});
-		await fs.promises.writeFile(tempPath, contents, {encoding: 'utf8', mode: 0o644});
-		await fs.promises.rename(tempPath, filePath);
+		await writeFileAtomically(filePath, contents, 0o644);
 		log.info('[Autostart] Wrote Linux autostart entry', {filePath});
 	} catch (error) {
-		await fs.promises.rm(tempPath, {force: true}).catch(() => {});
 		log.error('[Autostart] Failed to write Linux autostart entry:', error);
 		throw error;
 	}
@@ -639,11 +613,55 @@ async function repairLinuxAutostartEntry(): Promise<void> {
 	}
 }
 
+async function repairFlatpakAutostartEntry(): Promise<void> {
+	if (!isLinux || !isFlatpakRuntime()) return;
+	const state = readFlatpakAutostartStateFile();
+	if (state.enabled !== true) return;
+	const commandline = getFlatpakAutostartCommandline();
+	if (JSON.stringify(state.commandline) === JSON.stringify(commandline)) return;
+	try {
+		await setFlatpakAutostart(true);
+		log.info('[Autostart] Rewrote the Flatpak autostart entry with the current command', {
+			previous: state.commandline,
+			commandline,
+		});
+	} catch (error) {
+		log.warn('[Autostart] Failed to rewrite the stale Flatpak autostart entry:', error);
+	}
+}
+
+function windowsLaunchItemMissesAutostartArg(item: Electron.LaunchItems): boolean {
+	return (
+		item.enabled &&
+		item.scope === 'user' &&
+		getWindowsLoginItemNames().includes(item.name) &&
+		!(item.args ?? []).includes(AUTOSTART_LAUNCH_ARG)
+	);
+}
+
+async function repairWindowsAutostartEntry(): Promise<void> {
+	if (!isWindows || isPortableMode()) return;
+	const launchPaths = new Set(getWindowsAutoLaunchConfigs().map((config) => config.path));
+	const staleItem = [...launchPaths]
+		.flatMap((launchPath) => app.getLoginItemSettings({path: launchPath}).launchItems ?? [])
+		.find(windowsLaunchItemMissesAutostartArg);
+	if (!staleItem) return;
+	try {
+		await enableAutostart();
+		log.info('[Autostart] Rewrote a Windows autostart entry that was missing the autostart argument', {
+			name: staleItem.name,
+			path: staleItem.path,
+		});
+	} catch (error) {
+		log.warn('[Autostart] Failed to rewrite the stale Windows autostart entry:', error);
+	}
+}
+
 function isLegacyGeneratedLinuxAutostartEntry(contents: string, entry: Map<string, string>): boolean {
 	return contents.includes(GENERATED_MARKER) || entry.get('StartupWMClass')?.trim() === LEGACY_LINUX_DESKTOP_ENTRY_ID;
 }
 
-export function rewriteLegacyLinuxAutostartContents(contents: string, execPath: string, execStale: boolean): string {
+function rewriteLegacyLinuxAutostartContents(contents: string, execPath: string, execStale: boolean): string {
 	const replacements = new Map<string, string>([
 		['StartupWMClass', LINUX_STARTUP_WM_CLASS],
 		['Icon', LINUX_ICON_NAME],
@@ -696,6 +714,8 @@ async function migrateLegacyLinuxAutostartEntry(): Promise<void> {
 
 export function registerAutostartHandlers(): void {
 	void migrateLegacyLinuxAutostartEntry().then(repairLinuxAutostartEntry);
+	void repairFlatpakAutostartEntry();
+	void repairWindowsAutostartEntry();
 	ipcMain.handle('autostart-enable', async (): Promise<void> => {
 		await enableAutostart();
 	});
@@ -712,3 +732,20 @@ export function registerAutostartHandlers(): void {
 		markInitialized();
 	});
 }
+
+const loadWinShell = loadOptionalNativeAddon<WinShellBinding>({
+	platform: 'win32',
+	load: () => requireModule('@fluxer/win-shell'),
+	logger: log,
+	level: 'warn',
+	unavailableMessage: '[Autostart] Failed to load @fluxer/win-shell:',
+});
+
+const loadLinuxPortals = loadOptionalNativeAddon<LinuxPortalsBinding>({
+	platform: 'linux',
+	load: () => requireModule('@fluxer/linux-portals'),
+	logger: log,
+	level: 'warn',
+	unavailableMessage: '[Autostart] Failed to load @fluxer/linux-portals:',
+	disabled: () => getLinuxPortalsMode(process.argv) === 'off',
+});

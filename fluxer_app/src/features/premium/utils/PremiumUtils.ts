@@ -1,16 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {APP_STORE_NAME, GOOGLE_PLAY_NAME} from '@app/features/app/config/I18nDisplayConstants';
+import {DEFAULT_PREMIUM_PRODUCT_NAME, PRODUCT_NAME} from '@app/features/app/config/ProductConstants';
 import RuntimeConfig from '@app/features/app/state/RuntimeConfig';
 import DeveloperOptions from '@app/features/devtools/state/DeveloperOptions';
 import type {PremiumStateResponse, PriceIdsResponse} from '@fluxer/schema/src/domains/premium/PremiumSchemas';
 import type {PremiumStoreSubscriptionState} from '@fluxer/schema/src/domains/premium/StoreBillingSchemas';
+
+export function getPremiumProductName(): string {
+	return (
+		RuntimeConfig.getSnapshotOrNull()?.appPublic.branding.premium_product_name?.trim() || DEFAULT_PREMIUM_PRODUCT_NAME
+	);
+}
+
+export function getPremiumProductFullName(): string {
+	const productName = RuntimeConfig.getSnapshotOrNull()?.appPublic.branding.product_name?.trim() || PRODUCT_NAME;
+	return `${productName} ${getPremiumProductName()}`;
+}
 
 export function shouldShowPremiumFeatures(): boolean {
 	if (DeveloperOptions.selfHostedModeOverride) {
 		return false;
 	}
 	return !RuntimeConfig.isSelfHosted() || RuntimeConfig.premiumEnabled;
+}
+
+export function shouldShowFluxerPremiumIcon(): boolean {
+	if (DeveloperOptions.selfHostedModeOverride) {
+		return false;
+	}
+	return !RuntimeConfig.isSelfHosted();
 }
 
 export function arePremiumPurchasesAvailable(purchaseDisabled = false): boolean {
@@ -31,7 +50,7 @@ export function canServiceStripeSubscriptions(): boolean {
 }
 
 export function areGiftPurchasesAvailable(
-	priceIds: PriceIdsResponse | null | undefined,
+	priceIds: (PriceIdsResponse & {gift_6_month?: string | null}) | null | undefined,
 	purchaseDisabled = false,
 ): boolean {
 	if (!arePremiumPurchasesAvailable(purchaseDisabled)) {
@@ -40,7 +59,7 @@ export function areGiftPurchasesAvailable(
 	if (!RuntimeConfig.isSelfHosted()) {
 		return true;
 	}
-	return priceIds?.gift_1_month != null || priceIds?.gift_1_year != null;
+	return priceIds?.gift_1_month != null || priceIds?.gift_1_year != null || priceIds?.gift_6_month != null;
 }
 
 export function getStoreOwnedSubscription(

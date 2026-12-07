@@ -187,7 +187,7 @@
 
 .soundDuration {
 	flex: none;
-	text-align: right;
+	text-align: end;
 	color: var(--text-primary-muted);
 	font-size: 0.75rem;
 	font-variant-numeric: tabular-nums;

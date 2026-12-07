@@ -7,6 +7,7 @@ import {
 } from '@app/features/app/components/dialogs/shared/GuildComboboxRenderers';
 import {useFormSubmit} from '@app/features/app/hooks/useFormSubmit';
 import * as ChannelFollowCommands from '@app/features/channel/commands/ChannelFollowCommands';
+import {ChannelIcon} from '@app/features/channel/components/ChannelIcon';
 import styles from '@app/features/channel/components/modals/ChannelFollowModal.module.css';
 import {openChannelFollowSuccessModal} from '@app/features/channel/components/modals/ChannelFollowSuccessModal';
 import Channels from '@app/features/channel/state/Channels';
@@ -18,7 +19,6 @@ import {
 	getFollowTargetGuilds,
 } from '@app/features/channel/utils/ChannelFollowUtils';
 import {UNKNOWN_CHANNEL_DESCRIPTOR} from '@app/features/channel/utils/ChannelMessageDescriptors';
-import * as ChannelUtils from '@app/features/channel/utils/ChannelUtils';
 import {GuildIcon} from '@app/features/guild/components/popouts/GuildIcon';
 import Guilds from '@app/features/guild/state/Guilds';
 import {CANCEL_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
@@ -103,7 +103,11 @@ export const ChannelFollowModal = observer(({channelId}: {channelId: string}) =>
 	const renderChannelOption = useCallback(
 		(option: ChannelFollowTargetOption) => (
 			<div className={styles.channelOption} data-flx="channel.channel-follow-modal.channel-option">
-				{ChannelUtils.getIcon(option.target.channel, {className: styles.channelIcon})}
+				<ChannelIcon
+					channel={option.target.channel}
+					className={styles.channelIcon}
+					data-flx="channel.channel-follow-modal.render-channel-option.channel-icon"
+				/>
 				<span className={styles.optionLabel} data-flx="channel.channel-follow-modal.channel-option.label">
 					{option.label}
 				</span>
@@ -151,7 +155,11 @@ export const ChannelFollowModal = observer(({channelId}: {channelId: string}) =>
 						)}
 						{source && (
 							<div className={styles.sourceChip} data-flx="channel.channel-follow-modal.source-chip">
-								{ChannelUtils.getIcon(source, {className: styles.sourceChipIcon})}
+								<ChannelIcon
+									channel={source}
+									className={styles.sourceChipIcon}
+									data-flx="channel.channel-follow-modal.source-chip-icon"
+								/>
 								<span className={styles.sourceChipName} data-flx="channel.channel-follow-modal.source-chip-name">
 									{source.name ?? i18n._(UNKNOWN_CHANNEL_DESCRIPTOR)}
 								</span>
@@ -173,16 +181,16 @@ export const ChannelFollowModal = observer(({channelId}: {channelId: string}) =>
 					</div>
 					{restriction === 'age_restricted' && (
 						<WarningAlert data-flx="channel.channel-follow-modal.age-restricted-warning">
-							<Trans comment="Warning in the follow announcement channel dialog when the followed channel is age-restricted.">
-								This is an age-restricted channel. Updates can only go to age-restricted channels.
+							<Trans comment="Warning in the follow announcement channel dialog when the followed channel is a mature channel.">
+								This is a mature channel. Updates can only go to mature channels.
 							</Trans>
 						</WarningAlert>
 					)}
 					{restriction === 'content_warning' && (
 						<WarningAlert data-flx="channel.channel-follow-modal.content-warning-warning">
 							<Trans comment="Warning in the follow announcement channel dialog when the followed channel has a content warning.">
-								This channel has a content warning. Updates can only go to channels with a content warning or an age
-								restriction.
+								This channel has a content warning. Updates can only go to mature channels or channels with a content
+								warning.
 							</Trans>
 						</WarningAlert>
 					)}
@@ -192,7 +200,7 @@ export const ChannelFollowModal = observer(({channelId}: {channelId: string}) =>
 								name="guildId"
 								control={form.control}
 								render={({field}) => (
-									<Combobox<string, false, GuildComboboxOption>
+									<Combobox<string, GuildComboboxOption>
 										label={i18n._(SEND_TO_LABEL_DESCRIPTOR)}
 										value={field.value}
 										options={guildOptions}
@@ -213,7 +221,7 @@ export const ChannelFollowModal = observer(({channelId}: {channelId: string}) =>
 								name="channelId"
 								control={form.control}
 								render={({field, fieldState}) => (
-									<Combobox<string, false, ChannelFollowTargetOption>
+									<Combobox<string, ChannelFollowTargetOption>
 										label={i18n._(SELECT_CHANNEL_LABEL_DESCRIPTOR)}
 										value={field.value}
 										options={channelOptions}

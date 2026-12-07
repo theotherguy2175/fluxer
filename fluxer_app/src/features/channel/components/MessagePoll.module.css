@@ -47,7 +47,7 @@
 	border: 1px solid var(--background-modifier-accent);
 	background: var(--background-secondary-alt);
 	color: var(--text-primary);
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 	overflow: hidden;
 	transition:

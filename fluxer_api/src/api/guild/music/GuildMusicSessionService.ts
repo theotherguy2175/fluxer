@@ -24,7 +24,7 @@ import {
 	type MusicTrackID,
 	type UserID,
 } from '../../BrandedTypes';
-import type {IChannelRepository} from '../../channel/IChannelRepository';
+import type {ChannelRepository} from '../../channel/ChannelRepository';
 import type {IGatewayService} from '../../infrastructure/IGatewayService';
 import {Logger} from '../../Logger';
 import {requirePermission} from '../../utils/PermissionUtils';
@@ -111,7 +111,7 @@ export class GuildMusicSessionService {
 	constructor(
 		private readonly musicService: GuildMusicService,
 		private readonly gatewayService: IGatewayService,
-		private readonly channelRepository: IChannelRepository,
+		private readonly channelRepository: ChannelRepository,
 		private readonly kv: IKVProvider,
 		private readonly rateLimitService: IRateLimitService,
 		private readonly now: () => number = () => Date.now(),
@@ -184,7 +184,7 @@ export class GuildMusicSessionService {
 	}
 
 	private async resolveChannel(channelId: ChannelID): Promise<GuildID> {
-		const channel = await this.channelRepository.findUnique(channelId);
+		const channel = await this.channelRepository.channelData.findUnique(channelId);
 		if (!channel?.guildId) {
 			throw new UnknownChannelError();
 		}

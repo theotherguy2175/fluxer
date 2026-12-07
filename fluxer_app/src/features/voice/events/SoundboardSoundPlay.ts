@@ -24,6 +24,7 @@ interface SoundboardSoundPlayPayload {
 	emoji_name?: string | null;
 	emoji_animated?: boolean;
 	restart_on_repeat?: boolean;
+	min_volume_percent?: number;
 }
 
 export function handleSoundboardSoundPlay(data: SoundboardSoundPlayPayload, _context: GatewayHandlerContext): void {
@@ -36,10 +37,12 @@ export function handleSoundboardSoundPlay(data: SoundboardSoundPlayPayload, _con
 		return;
 	}
 	void SoundboardPlaybackEngine.play({
+		userId: data.user_id,
 		hash: data.hash,
 		url: data.url,
 		volume: data.volume,
 		restartOnRepeat: data.restart_on_repeat ?? false,
+		minVolumePercent: data.min_volume_percent ?? 0,
 	});
 	SoundboardActivity.notifyPlayed(data.user_id, {
 		emojiId: data.emoji_id ?? null,

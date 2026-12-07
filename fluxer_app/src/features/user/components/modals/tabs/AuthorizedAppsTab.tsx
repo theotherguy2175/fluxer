@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as Modal from '@app/features/app/components/dialogs/Modal';
-import {SettingsSection} from '@app/features/app/components/dialogs/shared/SettingsSection';
 import {SettingsTabContainer, SettingsTabContent} from '@app/features/app/components/dialogs/shared/SettingsTabLayout';
 import {StatusSlate} from '@app/features/app/components/dialogs/shared/StatusSlate';
 import {getOAuth2ScopeDescription} from '@app/features/app/constants/AppConstants';
@@ -25,12 +24,12 @@ import {
 	useSelectableSettingsList,
 } from '@app/features/user/components/modals/tabs/components/SelectableSettingsList';
 import {getUserAvatarURL} from '@app/features/user/utils/AvatarUtils';
-import {getCurrentLocale} from '@app/features/user/utils/LocaleUtils';
+import {getFormattedShortDate} from '@app/features/user/utils/DateFormatting';
+import {CLEAR_SELECTION_DESCRIPTOR} from '@app/features/user/utils/UserMessageDescriptors';
 import * as FormUtils from '@app/lib/forms';
 import type {OAuth2Scope} from '@fluxer/constants/src/OAuth2Constants';
-import {getFormattedShortDate} from '@fluxer/date_utils/src/DateFormatting';
 import {msg, plural} from '@lingui/core/macro';
-import {Plural, Trans, useLingui} from '@lingui/react/macro';
+import {Trans, useLingui} from '@lingui/react/macro';
 import {AppWindowIcon, InfoIcon, NetworkSlashIcon, XIcon} from '@phosphor-icons/react';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
@@ -43,10 +42,7 @@ const FAILED_TO_LOAD_AUTHORIZED_APPLICATIONS_DESCRIPTOR = msg({
 	message: 'Failed to load authorized applications',
 	comment: 'Error message in the authorized apps tab. Keep the tone plain and specific.',
 });
-const CLEAR_SELECTION_DESCRIPTOR = msg({
-	message: 'Clear selection',
-	comment: 'Button or menu action label in the authorized apps tab. Keep it concise.',
-});
+
 const VIEW_PERMISSIONS_DESCRIPTOR = msg({
 	message: 'View permissions',
 	comment: 'Tooltip and accessibility label for opening an authorized app permissions modal.',
@@ -68,12 +64,18 @@ const SELECTED_APPS_FOR_REVOKE_DESCRIPTOR = msg({
 		'{appCount, plural, one {# app selected for access revocation} other {# apps selected for access revocation}}',
 	comment: 'Unsaved-changes banner text in the authorized apps tab. Counts selected apps that will be revoked.',
 });
+const REVOKE_SELECTED_APPS_WARNING_DESCRIPTOR = msg({
+	message:
+		'{appCount, plural, one {This will revoke access for # selected application. It will no longer be able to access your account.} other {This will revoke access for # selected applications. They will no longer be able to access your account.}}',
+	comment:
+		'Security warning in the confirmation dialog for revoking OAuth application authorizations. appCount is the number of selected applications.',
+});
 const APPLICATION_ACCESS_REVOKED_DESCRIPTOR = msg({
 	message: 'Application access revoked',
 	comment: 'Toast shown after OAuth application access was revoked.',
 });
 const formatDate = (dateString: string): string => {
-	return getFormattedShortDate(dateString, getCurrentLocale());
+	return getFormattedShortDate(dateString);
 };
 
 function getAuthorizationSelectionId(authorization: OAuth2Authorization): string {
@@ -152,16 +154,7 @@ const AuthorizedAppsRevokeModal = observer(
 				<Modal.Content data-flx="user.authorized-apps-tab.revoke-modal.content">
 					<Modal.ContentLayout data-flx="user.authorized-apps-tab.revoke-modal.content-layout">
 						<Modal.Description data-flx="user.authorized-apps-tab.revoke-modal.description">
-							<Trans comment="Security warning explaining that selected OAuth application authorizations will be revoked.">
-								This will revoke access for the selected{' '}
-								<Plural
-									value={appCount}
-									one="application"
-									other="applications"
-									data-flx="user.authorized-apps-tab.revoke-modal.plural"
-								/>
-								. They will no longer be able to access your account.
-							</Trans>
+							{i18n._(REVOKE_SELECTED_APPS_WARNING_DESCRIPTOR, {appCount})}
 						</Modal.Description>
 					</Modal.ContentLayout>
 				</Modal.Content>
@@ -409,49 +402,56 @@ export const AuthorizedAppsContent = observer(function AuthorizedAppsContent({
 		if (!isModalPresentation) return loadingState;
 		return <Modal.Content data-flx="user.authorized-apps-tab.modal-content.loading">{loadingState}</Modal.Content>;
 	}
-	const authorizedAppsContent = error ? (
-		<StatusSlate
-			Icon={NetworkSlashIcon}
-			title={i18n._(FAILED_TO_LOAD_AUTHORIZED_APPLICATIONS_DESCRIPTOR)}
-			description={error}
-			actions={[
-				{
-					text: i18n._(TRY_AGAIN_DESCRIPTOR),
-					onClick: loadAuthorizations,
-					variant: 'primary',
-				},
-			]}
-			data-flx="user.authorized-apps-tab.status-slate"
-		/>
-	) : authorizations.length === 0 ? (
-		<StatusSlate
-			Icon={AppWindowIcon}
-			title={<Trans>No authorized applications</Trans>}
-			description={<Trans>You haven't authorized any applications to access your account.</Trans>}
-			data-flx="user.authorized-apps-tab.status-slate.empty"
-		/>
-	) : (
-		<>
-			<p className={styles.selectionHint} data-flx="user.authorized-apps-tab.selection-hint">
-				<Trans>Hold Shift and press X to select apps. Press {selectAllShortcutLabel} to select all.</Trans>
-			</p>
-			<div className={styles.appList} data-flx="user.authorized-apps-tab.app-list">
-				{authorizations.map((authorization, index) => (
-					<AuthorizedAppItem
-						key={authorization.application.id}
-						authorization={authorization}
-						isSelected={selectedApplicationIds.has(authorization.application.id)}
-						index={index}
-						selectionMode={selectionMode}
-						onSelect={toggleApplication}
-						onOpenScopes={openScopesModal}
-						onRevoke={openRevokeModal}
-						data-flx="user.authorized-apps-tab.app-item"
-					/>
-				))}
-			</div>
-		</>
-	);
+	let authorizedAppsContent: React.ReactNode;
+	if (error) {
+		authorizedAppsContent = (
+			<StatusSlate
+				Icon={NetworkSlashIcon}
+				title={i18n._(FAILED_TO_LOAD_AUTHORIZED_APPLICATIONS_DESCRIPTOR)}
+				description={error}
+				actions={[
+					{
+						text: i18n._(TRY_AGAIN_DESCRIPTOR),
+						onClick: loadAuthorizations,
+						variant: 'primary',
+					},
+				]}
+				data-flx="user.authorized-apps-tab.status-slate"
+			/>
+		);
+	} else if (authorizations.length === 0) {
+		authorizedAppsContent = (
+			<StatusSlate
+				Icon={AppWindowIcon}
+				title={<Trans>No authorized applications</Trans>}
+				description={<Trans>You haven't authorized any applications to access your account.</Trans>}
+				data-flx="user.authorized-apps-tab.status-slate.empty"
+			/>
+		);
+	} else {
+		authorizedAppsContent = (
+			<>
+				<p className={styles.selectionHint} data-flx="user.authorized-apps-tab.selection-hint">
+					<Trans>Hold Shift and press X to select apps. Press {selectAllShortcutLabel} to select all.</Trans>
+				</p>
+				<div className={styles.appList} data-flx="user.authorized-apps-tab.app-list">
+					{authorizations.map((authorization, index) => (
+						<AuthorizedAppItem
+							key={authorization.application.id}
+							authorization={authorization}
+							isSelected={selectedApplicationIds.has(authorization.application.id)}
+							index={index}
+							selectionMode={selectionMode}
+							onSelect={toggleApplication}
+							onOpenScopes={openScopesModal}
+							onRevoke={openRevokeModal}
+							data-flx="user.authorized-apps-tab.app-item"
+						/>
+					))}
+				</div>
+			</>
+		);
+	}
 	if (isModalPresentation) {
 		return (
 			<>
@@ -497,21 +497,3 @@ export const AuthorizedAppsContent = observer(function AuthorizedAppsContent({
 	}
 	return authorizedAppsContent;
 });
-
-const AuthorizedAppsTab = observer(function AuthorizedAppsTab() {
-	return (
-		<SettingsTabContainer data-flx="user.authorized-apps-tab.settings-tab-container">
-			<SettingsTabContent data-flx="user.authorized-apps-tab.settings-tab-content">
-				<SettingsSection
-					id={AUTHORIZED_APPS_TAB_ID}
-					title={<Trans>Authorized apps</Trans>}
-					data-flx="user.authorized-apps-tab.settings-section"
-				>
-					<AuthorizedAppsContent data-flx="user.authorized-apps-tab.authorized-apps-content" />
-				</SettingsSection>
-			</SettingsTabContent>
-		</SettingsTabContainer>
-	);
-});
-
-export default AuthorizedAppsTab;

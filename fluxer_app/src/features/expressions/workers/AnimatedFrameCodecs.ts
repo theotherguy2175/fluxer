@@ -23,7 +23,7 @@ import {GIFEncoder, type GifPaletteColor} from 'gifenc';
 import {decompressFrame, type ParsedGif, parseGIF} from 'gifuct-js';
 import UPNG from 'upng-js';
 
-export interface DecodedFrame {
+interface DecodedFrame {
 	rgba: Uint8Array;
 	delayMs: number;
 }
@@ -37,7 +37,7 @@ export interface FrameSource {
 	close(): void;
 }
 
-export interface GifFrameSink {
+interface GifFrameSink {
 	add(rgba: Uint8Array, delayMs: number): boolean;
 	finish(): Uint8Array;
 	close(): void;

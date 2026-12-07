@@ -5,20 +5,21 @@ import KeyboardMode from '@app/features/ui/state/KeyboardMode';
 import MobileLayout from '@app/features/ui/state/MobileLayout';
 import styles from '@app/features/voice/components/CompactVoiceCallView.module.css';
 import {CompactCallHeightToggleButton} from '@app/features/voice/components/compact_voice_call_view/CompactCallHeightToggleButton';
+import {COMPACT_HEIGHT_MIN} from '@app/features/voice/components/compact_voice_call_view/CompactVoiceCallHeightBounds';
 import {
 	getCompactAudioAvatarLayoutStyle,
 	resolveCompactAudioAvatarLayoutMetrics,
 } from '@app/features/voice/components/compact_voice_call_view/CompactVoiceCallLayoutMetrics';
 import {
-	COMPACT_HEIGHT_MIN,
 	type CompactVoiceCallContainerStyle,
 	type CompactVoiceCallViewProps,
-	DISCONNECTED_DESCRIPTOR,
 	RESIZE_CALL_VIEW_DESCRIPTOR,
+	STAGE_CALL_DESCRIPTOR,
 	VOICE_CALL_DESCRIPTOR,
 } from '@app/features/voice/components/compact_voice_call_view/shared';
 import {useCompactVoiceCallResize} from '@app/features/voice/components/compact_voice_call_view/useCompactVoiceCallResize';
 import voiceCallStyles from '@app/features/voice/components/VoiceCallView.module.css';
+import {DISCONNECTED_DESCRIPTOR} from '@app/features/voice/utils/VoiceSharedMessageDescriptors';
 import {useLingui} from '@lingui/react/macro';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
@@ -54,7 +55,9 @@ export const CompactVoiceCallPlaceholderView: React.FC<CompactVoiceCallViewProps
 				compactHeightMin,
 			});
 		const disconnectedStatusText = i18n._(DISCONNECTED_DESCRIPTOR);
-		const ariaLabel = i18n._(VOICE_CALL_DESCRIPTOR, {statusText: disconnectedStatusText});
+		const ariaLabel = i18n._(channel.isStage() ? STAGE_CALL_DESCRIPTOR : VOICE_CALL_DESCRIPTOR, {
+			statusText: disconnectedStatusText,
+		});
 		const controlBarContent = hideControlBar ? null : controlBar;
 		const hasControlBar = controlBarContent != null;
 		const containerStyle = useMemo(() => {
@@ -133,11 +136,13 @@ export const CompactVoiceCallPlaceholderView: React.FC<CompactVoiceCallViewProps
 						</div>
 					</footer>
 				)}
-				<CompactCallHeightToggleButton
-					heightToggle={heightToggle}
-					callViewId={callViewId}
-					data-flx="voice.compact-voice-call-view.compact-voice-call-placeholder-view.compact-call-height-toggle-button"
-				/>
+				{!channel.isStage() && (
+					<CompactCallHeightToggleButton
+						heightToggle={heightToggle}
+						callViewId={callViewId}
+						data-flx="voice.compact-voice-call-view.compact-voice-call-placeholder-view.compact-call-height-toggle-button"
+					/>
+				)}
 				{isResizable && (
 					<FocusRing
 						offset={-2}

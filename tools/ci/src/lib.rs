@@ -15,6 +15,9 @@ mod image_set;
 mod release;
 mod schema;
 
+#[cfg(feature = "s3")]
+mod s3;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
@@ -31,10 +34,8 @@ enum Command {
     AppDevServer(app_dev_server::AppDevServerArgs),
     BuildAppWasm(app_wasm::BuildAppWasmArgs),
     BuildAppProxy(app_proxy::BuildAppProxyArgs),
-    BuildMarkdownParserWasm(app_wasm::BuildMarkdownParserWasmArgs),
     BuildDesktop(desktop::BuildDesktopArgs),
     BuildDesktopNativeAddon(desktop_native::BuildDesktopNativeAddonArgs),
-    BuildGatewayNifs(gateway::BuildGatewayNifsArgs),
     Ci(ci_workflow::CiArgs),
     CleanSchemaGeneratedFiles(schema::CleanSchemaGeneratedFilesArgs),
     Gateway(gateway::GatewayArgs),
@@ -48,12 +49,10 @@ pub async fn run() -> Result<()> {
         Command::AppDevServer(args) => app_dev_server::run(args).await,
         Command::BuildAppWasm(args) => app_wasm::run_build_app_wasm(args),
         Command::BuildAppProxy(args) => app_proxy::run(args).await,
-        Command::BuildMarkdownParserWasm(args) => app_wasm::run_build_markdown_parser_wasm(args),
         Command::BuildDesktop(args) => desktop::run(args).await,
         Command::BuildDesktopNativeAddon(args) => {
             desktop_native::run_build_desktop_native_addon(args)
         }
-        Command::BuildGatewayNifs(args) => gateway::run_build_gateway_nifs(args),
         Command::Ci(args) => ci_workflow::run_ci(args).await,
         Command::CleanSchemaGeneratedFiles(args) => schema::run_clean_generated_files(args),
         Command::Gateway(args) => gateway::run_gateway(args),

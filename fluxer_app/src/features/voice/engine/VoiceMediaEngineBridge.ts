@@ -7,13 +7,13 @@ import {
 	buildVoiceParticipantIdentity,
 	parseVoiceParticipantIdentity,
 } from '@app/features/voice/utils/VoiceParticipantIdentity';
+import type {VoiceEngineV2Snapshot} from '@fluxer/voice_engine_v2/src/core/state';
 import type {
-	VoiceEngineV2Controller,
 	VoiceEngineV2Model,
 	VoiceEngineV2Participant,
-	VoiceEngineV2Snapshot,
 	VoiceEngineV2WatchedStream,
-} from '@fluxer/voice_engine_v2';
+} from '@fluxer/voice_engine_v2/src/protocol/types';
+import type {VoiceEngineV2Controller} from '@fluxer/voice_engine_v2/src/runtime/VoiceEngineV2Controller';
 import type {Participant, Room} from 'livekit-client';
 
 const logger = new Logger('VoiceMediaEngineBridge');
@@ -36,6 +36,7 @@ interface MediaEngineAccess {
 	) => Readonly<Record<string, VoiceMediaEngineVoiceState>>;
 	getVoiceStateByConnectionId?: (connectionId: string) => VoiceMediaEngineVoiceState | null;
 	syncLocalVoiceStateWithServer?: (partial: VoiceStateSyncPartial) => void;
+	setCameraEnabled?: (enabled: boolean) => Promise<void>;
 	upsertParticipant?: (participant: Participant) => void;
 }
 
@@ -110,13 +111,9 @@ export function getVoiceConnectionContextFromMediaEngine(): VoiceMediaEngineConn
 	};
 }
 
-export type VoiceMediaEngineVoiceStates = Readonly<
+type VoiceMediaEngineVoiceStates = Readonly<
 	Record<string, Readonly<Record<string, Readonly<Record<string, VoiceMediaEngineVoiceState>>>>>
 >;
-
-export function getAllVoiceStatesFromMediaEngine(): VoiceMediaEngineVoiceStates {
-	return getMediaEngine()?.getAllVoiceStates?.() ?? {};
-}
 
 export function getAllVoiceStatesInChannelFromMediaEngine(
 	guildId: string,
@@ -163,6 +160,14 @@ export function syncLocalVoiceStateWithServer(partial: VoiceStateSyncPartial): v
 	} catch (error) {
 		logger.error('Failed to sync voice state with server', error);
 	}
+}
+
+export function disableCameraFromMediaEngine(): void {
+	const store = getMediaEngine();
+	if (!store?.setCameraEnabled) return;
+	store.setCameraEnabled(false).catch((error) => {
+		logger.error('Failed to turn the camera off through the media engine', error);
+	});
 }
 
 function resolveParticipantIdentityForStreamKey(store: MediaEngineAccess, connectionId: string): string | null {

@@ -3,10 +3,10 @@
 import Accessibility from '@app/features/accessibility/state/Accessibility';
 import {NativeDragRegion} from '@app/features/app/components/layout/NativeDragRegion';
 import channelHeaderStyles from '@app/features/channel/components/ChannelHeader.module.css';
+import {ChannelIcon} from '@app/features/channel/components/ChannelIcon';
 import {ChannelHeaderIcon} from '@app/features/channel/components/channel_header_components/ChannelHeaderIcon';
 import {InboxButton, StaffToolsButton} from '@app/features/channel/components/channel_header_components/UtilityButtons';
 import type {Channel} from '@app/features/channel/models/Channel';
-import * as ChannelUtils from '@app/features/channel/utils/ChannelUtils';
 import {
 	ADD_TO_FAVORITES_DESCRIPTOR,
 	ADDED_TO_FAVORITES_TOAST_DESCRIPTOR,
@@ -19,6 +19,7 @@ import {BottomSheet} from '@app/features/ui/bottom_sheet/BottomSheet';
 import * as ToastCommands from '@app/features/ui/commands/ToastCommands';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import {usePopout} from '@app/features/ui/hooks/usePopout';
+import {ArrowLeftIcon} from '@app/features/ui/icons/DirectionalIcons';
 import {PortalHostContext} from '@app/features/ui/overlay/PortalHostContext';
 import {Popout as PopoverPopout} from '@app/features/ui/popover/PopoverPopout';
 import ContextMenu, {isContextMenuNodeTarget} from '@app/features/ui/state/ContextMenu';
@@ -37,18 +38,24 @@ import {
 import {usePoppedOutTransition} from '@app/features/voice/components/popout/usePoppedOutTransition';
 import {StreamFocusHeaderInfo} from '@app/features/voice/components/StreamFocusHeaderInfo';
 import {getStreamKey} from '@app/features/voice/components/StreamKeys';
+import {StageHeader} from '@app/features/voice/components/stage/StageHeader';
+import stageTokens from '@app/features/voice/components/stage/StageTokens.module.css';
+import {StageInviteButton, StageView} from '@app/features/voice/components/stage/StageView';
 import {useStreamSpectators} from '@app/features/voice/components/useStreamSpectators';
 import {useStreamTrackInfo} from '@app/features/voice/components/useStreamTrackInfo';
 import {
 	useVoiceCallAppFullscreen,
 	useVoiceCallFullscreenPortalHost,
 } from '@app/features/voice/components/useVoiceCallAppFullscreen';
+import {useVoiceCallCornerLift} from '@app/features/voice/components/useVoiceCallCornerLift';
 import {useVoiceCallTracksAndLayout} from '@app/features/voice/components/useVoiceCallTracksAndLayout';
 import {useVoiceEngineConnectionState} from '@app/features/voice/components/useVoiceEngineConnectionState';
 import {VoiceCallCornerControls} from '@app/features/voice/components/VoiceCallCornerControls';
 import {VoiceCallLayoutContent} from '@app/features/voice/components/VoiceCallLayoutContent';
 import styles from '@app/features/voice/components/VoiceCallView.module.css';
 import {VoiceControlBar} from '@app/features/voice/components/VoiceControlBar';
+import type {VoiceGridCapacityInfo} from '@app/features/voice/components/VoiceGridLayout';
+import {resolveVoiceGridPackedLayoutMetrics} from '@app/features/voice/components/VoiceGridLayoutMetrics';
 import {
 	useVoiceParticipantAvatarEntries,
 	VoiceParticipantWrappedAvatarList,
@@ -70,18 +77,16 @@ import VoiceCallLayout from '@app/features/voice/state/VoiceCallLayout';
 import {hasValidRoomForVoiceCallContext} from '@app/features/voice/utils/VoiceCallContext';
 import {VOICE_CALL_DESCRIPTOR} from '@app/features/voice/utils/VoiceMessageDescriptors';
 import {parseVoiceParticipantIdentity} from '@app/features/voice/utils/VoiceParticipantIdentity';
+import {
+	DISCONNECTED_DESCRIPTOR,
+	ENTER_FULLSCREEN_DESCRIPTOR,
+	EXIT_FULLSCREEN_DESCRIPTOR,
+} from '@app/features/voice/utils/VoiceSharedMessageDescriptors';
 import {ME} from '@fluxer/constants/src/AppConstants';
 import {msg, plural} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react/macro';
-import {
-	ArrowLeftIcon,
-	ChartBarIcon,
-	CornersInIcon,
-	CornersOutIcon,
-	ListIcon,
-	PhoneIcon,
-	StarIcon,
-} from '@phosphor-icons/react';
+import {isTrackReference} from '@livekit/components-react';
+import {ChartBarIcon, CornersInIcon, CornersOutIcon, ListIcon, PhoneIcon, StarIcon} from '@phosphor-icons/react';
 import {clsx} from 'clsx';
 import {observer} from 'mobx-react-lite';
 import type React from 'react';
@@ -96,18 +101,7 @@ const RECONNECTING_DESCRIPTOR = msg({
 	comment:
 		'Overlay status in the voice call view while reconnecting after a drop. Trailing ellipsis indicates in-progress.',
 });
-const DISCONNECTED_DESCRIPTOR = msg({
-	message: 'Disconnected',
-	comment: 'Overlay status in the voice call view when not connected.',
-});
-const EXIT_FULLSCREEN_DESCRIPTOR = msg({
-	message: 'Exit fullscreen',
-	comment: 'Tooltip / aria label on the fullscreen toggle in the voice call view (currently in fullscreen).',
-});
-const ENTER_FULLSCREEN_DESCRIPTOR = msg({
-	message: 'Enter fullscreen',
-	comment: 'Tooltip / aria label on the fullscreen toggle in the voice call view (not in fullscreen).',
-});
+
 const BACK_TO_VOICE_CHANNEL_DESCRIPTOR = msg({
 	message: 'Back to voice channel',
 	comment: 'Tooltip / aria label on the back button that returns from the call view to the voice channel view.',
@@ -164,6 +158,7 @@ const VoiceCallViewInner = observer(
 	}) => {
 		const {i18n} = useLingui();
 		useMediaEngineVersion();
+		const isStage = channel.isStage();
 		const containerRef = useRef<HTMLDivElement>(null);
 		const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
 		const setPortalHostRef = useCallback((node: HTMLDivElement | null) => {
@@ -185,6 +180,7 @@ const VoiceCallViewInner = observer(
 			exitFullscreen: exitVoiceCallAppFullscreen,
 			toggleFullscreen: toggleVoiceCallAppFullscreen,
 		} = useVoiceCallAppFullscreen({containerRef});
+		const cornerLift = useVoiceCallCornerLift(containerRef);
 		const [isPointerHudActive, setIsPointerHudActive] = useState(false);
 		const connectionState = useVoiceEngineConnectionState();
 		const normalizedConnectionState = asVoiceEngineConnectionState(connectionState);
@@ -200,8 +196,7 @@ const VoiceCallViewInner = observer(
 		}, [ContextMenu.contextMenu]);
 		const isPoppedOut = !inPopout && PopoutWindowManager.isCallPopoutOpenForChannel(channel.id);
 		const poppedOutTransition = usePoppedOutTransition(isPoppedOut);
-		const wantsChromePinned =
-			inPopout || isAnyContextMenuOpen || isInboxPopoutOpen || isStatsOpen || isSpectatorsPopoutOpen;
+		const wantsChromePinned = isAnyContextMenuOpen || isInboxPopoutOpen || isStatsOpen || isSpectatorsPopoutOpen;
 		const [isChromePinned, setIsChromePinned] = useState(wantsChromePinned);
 		const [expandedUserIds, setExpandedUserIds] = useState<Set<string>>(() => new Set());
 		const handleExpandUser = useCallback((userId: string) => {
@@ -228,17 +223,46 @@ const VoiceCallViewInner = observer(
 			channelId: channel.id,
 		});
 		const hasRenderableTiles = hasScreenShare || filteredCameraTracks.length > 0;
-		const [gridOverflow, setGridOverflow] = useState(false);
-		const handleGridCapacityChange = useCallback(
-			(info: {visibleTileCount: number; totalTileCount: number; overflow: boolean}) => {
-				setGridOverflow(info.overflow);
-			},
-			[],
-		);
+		const hasStageMedia =
+			hasScreenShare ||
+			filteredCameraTracks.some(
+				(track) => isTrackReference(track) && track.publication != null && !track.publication.isMuted,
+			);
+		const [gridOverflowInset, setGridOverflowInset] = useState<{width: number; height: number} | null>(null);
+		const handleGridCapacityChange = useCallback((info: VoiceGridCapacityInfo) => {
+			const rootNode = containerRef.current;
+			if (!info.overflow || !rootNode) {
+				setGridOverflowInset(null);
+				return;
+			}
+			setGridOverflowInset({
+				width: rootNode.clientWidth - info.viewportWidth,
+				height: rootNode.clientHeight - info.viewportHeight,
+			});
+		}, []);
 		useEffect(() => {
-			if (layoutMode !== 'grid') setGridOverflow(false);
+			if (layoutMode !== 'grid') setGridOverflowInset(null);
 		}, [layoutMode]);
-		const effectiveLayoutMode = isMobile || (layoutMode === 'grid' && gridOverflow) ? 'focus' : layoutMode;
+		const gridTileCount = gridEntries.length;
+		useEffect(() => {
+			const rootNode = containerRef.current;
+			if (!gridOverflowInset || !rootNode) return;
+			const ownerWindow = rootNode.ownerDocument.defaultView ?? window;
+			const releaseWhenGridFits = () => {
+				const {visibleTileCount} = resolveVoiceGridPackedLayoutMetrics({
+					tileCount: gridTileCount,
+					containerWidth: rootNode.clientWidth - gridOverflowInset.width,
+					containerHeight: rootNode.clientHeight - gridOverflowInset.height,
+				});
+				if (visibleTileCount >= gridTileCount) setGridOverflowInset(null);
+			};
+			releaseWhenGridFits();
+			if (typeof ownerWindow.ResizeObserver === 'undefined') return;
+			const resizeObserver = new ownerWindow.ResizeObserver(releaseWhenGridFits);
+			resizeObserver.observe(rootNode);
+			return () => resizeObserver.disconnect();
+		}, [gridOverflowInset, gridTileCount]);
+		const effectiveLayoutMode = isMobile || (layoutMode === 'grid' && gridOverflowInset != null) ? 'focus' : layoutMode;
 		const effectiveFocusMainTrack =
 			effectiveLayoutMode === 'focus' ? (focusMainTrack ?? (isMobile ? pipTrack : null)) : null;
 		const effectiveSecondaryFocusTrackCount =
@@ -259,6 +283,7 @@ const VoiceCallViewInner = observer(
 			styles.mainContent,
 			effectiveLayoutMode === 'grid' && styles.mainContentGrid,
 			isFocusFullscreenLayout && styles.mainContentFocusFullscreen,
+			isStage && styles.mainContentStage,
 		);
 		const isFocusedOnScreenShare =
 			effectiveLayoutMode === 'focus' &&
@@ -383,7 +408,7 @@ const VoiceCallViewInner = observer(
 		const FullscreenButtonIcon = useMemo(() => {
 			const BaseIcon = isVoiceCallAppFullscreen ? CornersInIcon : CornersOutIcon;
 			const BoldIcon = forwardRef<SVGSVGElement, React.ComponentProps<typeof BaseIcon>>((props, ref) => (
-				<BaseIcon ref={ref} weight="bold" data-flx="voice.voice-call-view.bold-icon.base-icon" {...props} />
+				<BaseIcon ref={ref} weight="fill" data-flx="voice.voice-call-view.bold-icon.base-icon" {...props} />
 			));
 			BoldIcon.displayName = 'FullscreenButtonIcon';
 			return BoldIcon;
@@ -413,7 +438,6 @@ const VoiceCallViewInner = observer(
 			<ChannelHeaderIcon
 				icon={ChartBarIcon}
 				label={i18n._(CONNECTION_STATS_DESCRIPTOR)}
-				className={styles.voiceHeaderIconButton}
 				isSelected={isStatsOpen}
 				onClick={handleOpenMobileStatsSheet}
 				aria-expanded={isStatsOpen}
@@ -451,6 +475,8 @@ const VoiceCallViewInner = observer(
 					className={clsx(
 						styles.root,
 						styles.voiceRoot,
+						isStage && stageTokens.tokens,
+						isStage && styles.rootStage,
 						isFocusFullscreenLayout && styles.rootFocused,
 						isVoiceCallAppFullscreen && styles.voiceCallFullscreen,
 						mobileFocusMembersVisible && styles.mobileFocusMembersVisible,
@@ -458,6 +484,7 @@ const VoiceCallViewInner = observer(
 						isChromePinned && styles.contextMenuActive,
 						keyboardModeEnabled && styles.keyboardModeActive,
 					)}
+					style={{'--voice-call-corner-lift': `${cornerLift}px`} as React.CSSProperties}
 					onPointerEnter={handleVoiceRootPointerActivity}
 					onPointerMove={handleVoiceRootPointerActivity}
 					onPointerDown={handleVoiceRootPointerActivity}
@@ -479,147 +506,188 @@ const VoiceCallViewInner = observer(
 							},
 						)}
 					</output>
-					<NativeDragRegion
-						className={clsx(
-							channelHeaderStyles.headerContainer,
-							styles.voiceChrome,
-							styles.voiceHeader,
-							styles.voiceEdgeFadeTop,
-						)}
-						data-flx="voice.voice-call-view.voice-call-view-inner.voice-chrome"
-					>
-						<div
-							className={channelHeaderStyles.headerLeftSection}
-							data-flx="voice.voice-call-view.voice-call-view-inner.div"
+					{isStage ? (
+						<NativeDragRegion
+							className={styles.stageHeaderArea}
+							data-flx="voice.voice-call-view.voice-call-view-inner.stage-header-area"
 						>
-							{isMobile ? (
-								<FocusRing offset={-2} data-flx="voice.voice-call-view.voice-call-view-inner.focus-ring">
-									<button
-										type="button"
-										className={clsx(channelHeaderStyles.backButton, styles.voiceHeaderBackButton)}
-										onClick={handleBackClick}
-										aria-label={i18n._(BACK_TO_VOICE_CHANNEL_DESCRIPTOR)}
-										data-flx="voice.voice-call-view.voice-call-view-inner.button.back-click"
-									>
-										<ArrowLeftIcon
-											className={channelHeaderStyles.backIconBold}
-											weight="bold"
-											data-flx="voice.voice-call-view.voice-call-view-inner.arrow-left-icon"
-										/>
-									</button>
-								</FocusRing>
-							) : (
-								<FocusRing offset={-2} data-flx="voice.voice-call-view.voice-call-view-inner.focus-ring--2">
-									<button
-										type="button"
-										className={clsx(channelHeaderStyles.backButtonDesktop, styles.voiceHeaderBackButton)}
-										onClick={handleBackClick}
-										aria-label={i18n._(BACK_TO_VOICE_CHANNEL_DESCRIPTOR)}
-										data-flx="voice.voice-call-view.voice-call-view-inner.button.back-click--2"
-									>
-										<ListIcon
-											className={channelHeaderStyles.backIcon}
-											data-flx="voice.voice-call-view.voice-call-view-inner.list-icon"
-										/>
-									</button>
-								</FocusRing>
+							<StageHeader
+								channel={channel}
+								onBack={isMobile ? handleBackClick : undefined}
+								data-flx="voice.voice-call-view.voice-call-view-inner.stage-header"
+							/>
+						</NativeDragRegion>
+					) : (
+						<NativeDragRegion
+							className={clsx(
+								channelHeaderStyles.headerContainer,
+								styles.voiceChrome,
+								styles.voiceHeader,
+								styles.voiceEdgeFadeTop,
 							)}
+							data-flx="voice.voice-call-view.voice-call-view-inner.voice-chrome"
+						>
 							<div
-								className={channelHeaderStyles.leftContentContainer}
-								data-flx="voice.voice-call-view.voice-call-view-inner.div--2"
+								className={channelHeaderStyles.headerLeftSection}
+								data-flx="voice.voice-call-view.voice-call-view-inner.div"
 							>
+								{isMobile ? (
+									<FocusRing offset={-2} data-flx="voice.voice-call-view.voice-call-view-inner.focus-ring">
+										<button
+											type="button"
+											className={channelHeaderStyles.backButton}
+											onClick={handleBackClick}
+											aria-label={i18n._(BACK_TO_VOICE_CHANNEL_DESCRIPTOR)}
+											data-flx="voice.voice-call-view.voice-call-view-inner.button.back-click"
+										>
+											<ArrowLeftIcon
+												className={channelHeaderStyles.backIconBold}
+												weight="bold"
+												data-flx="voice.voice-call-view.voice-call-view-inner.arrow-left-icon"
+											/>
+										</button>
+									</FocusRing>
+								) : (
+									<FocusRing offset={-2} data-flx="voice.voice-call-view.voice-call-view-inner.focus-ring--2">
+										<button
+											type="button"
+											className={clsx(channelHeaderStyles.backButtonDesktop, styles.voiceHeaderBackButton)}
+											onClick={handleBackClick}
+											aria-label={i18n._(BACK_TO_VOICE_CHANNEL_DESCRIPTOR)}
+											data-flx="voice.voice-call-view.voice-call-view-inner.button.back-click--2"
+										>
+											<ListIcon
+												weight="bold"
+												className={channelHeaderStyles.backIcon}
+												data-flx="voice.voice-call-view.voice-call-view-inner.list-icon"
+											/>
+										</button>
+									</FocusRing>
+								)}
 								<div
-									className={channelHeaderStyles.channelInfoContainer}
-									data-flx="voice.voice-call-view.voice-call-view-inner.div--3"
-								>
-									{ChannelUtils.getIcon(channel, {className: channelHeaderStyles.channelIcon})}
-									<span
-										className={channelHeaderStyles.channelName}
-										data-flx="voice.voice-call-view.voice-call-view-inner.span"
-									>
-										{channel.name ?? ''}
-									</span>
-								</div>
-							</div>
-						</div>
-						<div
-							className={channelHeaderStyles.headerRightSection}
-							data-flx="voice.voice-call-view.voice-call-view-inner.div--4"
-						>
-							{isFocusedOnScreenShare && focusedStreamerUser && (
-								<div
-									className={channelHeaderStyles.voiceCallHeaderSupplement}
-									data-flx="voice.voice-call-view.voice-call-view-inner.stream-focus-header-info-wrapper"
-								>
-									<StreamFocusHeaderInfo
-										streamerUser={focusedStreamerUser}
-										streamerDisplayName={focusedStreamerDisplayName}
-										viewerUsers={spectatorUsers}
-										spectatorEntries={spectatorEntries}
-										trackInfo={focusedStreamTrackInfo}
-										guildId={channel.guildId ?? undefined}
-										channelId={channel.id}
-										onOpenChange={handleSpectatorsPopoutOpenChange}
-										data-flx="voice.voice-call-view.voice-call-view-inner.stream-focus-header-info"
-									/>
-								</div>
-							)}
-							{channel && !isMobile && Accessibility.showFavorites && (
-								<ChannelHeaderIcon
-									icon={FavoriteIcon}
-									label={isFavorited ? i18n._(REMOVE_FROM_FAVORITES_DESCRIPTOR) : i18n._(ADD_TO_FAVORITES_DESCRIPTOR)}
-									className={styles.voiceHeaderIconButton}
-									isSelected={isFavorited}
-									onClick={handleToggleFavorite}
-									data-flx="voice.voice-call-view.voice-call-view-inner.channel-header-icon.toggle-favorite"
-								/>
-							)}
-							{connectionStateText && (
-								<div
-									className={clsx(
-										styles.connectionStatusContainer,
-										normalizedConnectionState === VoiceEngineConnectionState.Connecting && styles.statusConnecting,
-										(normalizedConnectionState === VoiceEngineConnectionState.Reconnecting ||
-											normalizedConnectionState === VoiceEngineConnectionState.SignalReconnecting) &&
-											styles.statusReconnecting,
-										normalizedConnectionState === VoiceEngineConnectionState.Disconnected && styles.statusDisconnected,
-										normalizedConnectionState === VoiceEngineConnectionState.Connected && styles.statusConnected,
-									)}
-									data-flx="voice.voice-call-view.voice-call-view-inner.connection-status-container"
+									className={channelHeaderStyles.leftContentContainer}
+									data-flx="voice.voice-call-view.voice-call-view-inner.div--2"
 								>
 									<div
-										className={styles.connectionStatusDot}
-										data-flx="voice.voice-call-view.voice-call-view-inner.connection-status-dot"
-									/>
-									{connectionStateText}
+										className={channelHeaderStyles.channelInfoContainer}
+										data-flx="voice.voice-call-view.voice-call-view-inner.div--3"
+									>
+										<ChannelIcon
+											channel={channel}
+											className={channelHeaderStyles.channelIcon}
+											data-flx="voice.voice-call-view.voice-call-view-inner.channel-icon"
+										/>
+										<span
+											className={channelHeaderStyles.channelName}
+											data-flx="voice.voice-call-view.voice-call-view-inner.span"
+										>
+											{channel.name ?? ''}
+										</span>
+									</div>
 								</div>
-							)}
-							{statsButton}
-							{isMobile && (
-								<ChannelHeaderIcon
-									icon={PhoneIcon}
-									label={i18n._(VIEW_CALL_CONTROLS_DESCRIPTOR)}
-									className={styles.voiceHeaderIconButton}
-									onClick={handleOpenCallSheet}
-									data-flx="voice.voice-call-view.voice-call-view-inner.channel-header-icon.open-call-sheet"
-								/>
-							)}
-							{!isMobile && (
-								<StaffToolsButton
-									className={styles.voiceHeaderIconButton}
-									data-flx="voice.voice-call-view.voice-call-view-inner.staff-tools-button"
-								/>
-							)}
-							{!isMobile && (
-								<InboxButton
-									className={styles.voiceHeaderIconButton}
-									data-flx="voice.voice-call-view.voice-call-view-inner.inbox-button"
-								/>
-							)}
-						</div>
-					</NativeDragRegion>
+							</div>
+							<div
+								className={channelHeaderStyles.headerRightSection}
+								data-flx="voice.voice-call-view.voice-call-view-inner.div--4"
+							>
+								{isFocusedOnScreenShare && focusedStreamerUser && (
+									<div
+										className={channelHeaderStyles.voiceCallHeaderSupplement}
+										data-flx="voice.voice-call-view.voice-call-view-inner.stream-focus-header-info-wrapper"
+									>
+										<StreamFocusHeaderInfo
+											streamerUser={focusedStreamerUser}
+											streamerDisplayName={focusedStreamerDisplayName}
+											viewerUsers={spectatorUsers}
+											spectatorEntries={spectatorEntries}
+											trackInfo={focusedStreamTrackInfo}
+											guildId={channel.guildId ?? undefined}
+											channelId={channel.id}
+											onOpenChange={handleSpectatorsPopoutOpenChange}
+											data-flx="voice.voice-call-view.voice-call-view-inner.stream-focus-header-info"
+										/>
+									</div>
+								)}
+								{channel && !isMobile && Accessibility.showFavorites && (
+									<ChannelHeaderIcon
+										icon={FavoriteIcon}
+										label={isFavorited ? i18n._(REMOVE_FROM_FAVORITES_DESCRIPTOR) : i18n._(ADD_TO_FAVORITES_DESCRIPTOR)}
+										className={styles.voiceHeaderIconButton}
+										isSelected={isFavorited}
+										onClick={handleToggleFavorite}
+										data-flx="voice.voice-call-view.voice-call-view-inner.channel-header-icon.toggle-favorite"
+									/>
+								)}
+								{connectionStateText && (
+									<div
+										className={clsx(
+											styles.connectionStatusContainer,
+											normalizedConnectionState === VoiceEngineConnectionState.Connecting && styles.statusConnecting,
+											(normalizedConnectionState === VoiceEngineConnectionState.Reconnecting ||
+												normalizedConnectionState === VoiceEngineConnectionState.SignalReconnecting) &&
+												styles.statusReconnecting,
+											normalizedConnectionState === VoiceEngineConnectionState.Disconnected &&
+												styles.statusDisconnected,
+											normalizedConnectionState === VoiceEngineConnectionState.Connected && styles.statusConnected,
+										)}
+										data-flx="voice.voice-call-view.voice-call-view-inner.connection-status-container"
+									>
+										<div
+											className={styles.connectionStatusDot}
+											data-flx="voice.voice-call-view.voice-call-view-inner.connection-status-dot"
+										/>
+										{connectionStateText}
+									</div>
+								)}
+								{statsButton}
+								{isMobile && (
+									<ChannelHeaderIcon
+										icon={PhoneIcon}
+										label={i18n._(VIEW_CALL_CONTROLS_DESCRIPTOR)}
+										onClick={handleOpenCallSheet}
+										data-flx="voice.voice-call-view.voice-call-view-inner.channel-header-icon.open-call-sheet"
+									/>
+								)}
+								{!isMobile && (
+									<StaffToolsButton
+										className={styles.voiceHeaderIconButton}
+										data-flx="voice.voice-call-view.voice-call-view-inner.staff-tools-button"
+									/>
+								)}
+								{!isMobile && (
+									<InboxButton
+										className={styles.voiceHeaderIconButton}
+										data-flx="voice.voice-call-view.voice-call-view-inner.inbox-button"
+									/>
+								)}
+							</div>
+						</NativeDragRegion>
+					)}
 					<div className={mainContentClassName} data-flx="voice.voice-call-view.voice-call-view-inner.div--5">
-						{hasRenderableTiles ? (
+						{isStage && (
+							<StageView
+								channel={channel}
+								media={
+									hasStageMedia ? (
+										<VoiceCallLayoutContent
+											channel={channel}
+											layoutMode={effectiveFocusMainTrack ? 'focus' : 'grid'}
+											focusMainTrack={effectiveFocusMainTrack}
+											carouselTracks={carouselTracks}
+											filteredCameraTracks={filteredCameraTracks}
+											gridEntries={gridEntries}
+											hasScreenShare={hasScreenShare}
+											pinnedParticipantIdentity={pinnedParticipantIdentity}
+											isVoiceCallAppFullscreen={isMobile || isVoiceCallAppFullscreen}
+											onExpandUser={handleExpandUser}
+											data-flx="voice.voice-call-view.voice-call-view-inner.voice-call-layout-content"
+										/>
+									) : undefined
+								}
+								data-flx="voice.voice-call-view.voice-call-view-inner.stage-view"
+							/>
+						)}
+						{!isStage && hasRenderableTiles && (
 							<VoiceCallLayoutContent
 								channel={channel}
 								layoutMode={effectiveLayoutMode}
@@ -634,7 +702,8 @@ const VoiceCallViewInner = observer(
 								onExpandUser={handleExpandUser}
 								data-flx="voice.voice-call-view.voice-call-view-inner.voice-call-layout-content"
 							/>
-						) : (
+						)}
+						{!isStage && !hasRenderableTiles && (
 							<div
 								className={styles.audioAvatarFallback}
 								data-flx="voice.voice-call-view.voice-call-view-inner.audio-avatar-fallback"
@@ -650,15 +719,18 @@ const VoiceCallViewInner = observer(
 						)}
 					</div>
 					<div
-						className={clsx(styles.controlBarContainer, styles.voiceChrome, styles.voiceEdgeFadeBottom)}
+						className={clsx(
+							styles.controlBarContainer,
+							isStage ? styles.stageControlBar : [styles.voiceChrome, styles.voiceEdgeFadeBottom],
+						)}
 						data-flx="voice.voice-call-view.voice-call-view-inner.control-bar-container"
 					>
 						<VoiceControlBar data-flx="voice.voice-call-view.voice-call-view-inner.voice-control-bar" />
 					</div>
 					<VoiceCallCornerControls
-						wrapClassName={clsx(styles.fullscreenButtonWrap, styles.voiceChrome)}
-						buttonClassName={styles.voiceHeaderIconButton}
-						showPopout={!inPopout && isVoicePopoutSupported()}
+						wrapClassName={clsx(styles.fullscreenButtonWrap, isStage ? styles.stageCornerWrap : styles.voiceChrome)}
+						buttonClassName={isStage ? undefined : styles.voiceHeaderIconButton}
+						showPopout={!inPopout && !isMobile && isVoicePopoutSupported()}
 						onPopOut={handlePopOutCall}
 						showFullscreen={!inPopout && supportsVoiceCallAppFullscreen}
 						isFullscreen={isVoiceCallAppFullscreen}
@@ -676,6 +748,13 @@ const VoiceCallViewInner = observer(
 						}
 						data-flx="voice.voice-call-view.voice-call-view-inner.voice-call-corner-controls"
 					/>
+					{isStage && !isMobile && (
+						<StageInviteButton
+							channel={channel}
+							className={styles.stageInviteCorner}
+							data-flx="voice.voice-call-view.voice-call-view-inner.stage-invite-button"
+						/>
+					)}
 					{isMobile && (
 						<BottomSheet
 							isOpen={isMobileStatsSheetOpen}
@@ -723,6 +802,7 @@ const VoiceCallViewInner = observer(
 						<PoppedOutOverlay
 							popoutKey={getVoiceCallPopoutKey(channel.id)}
 							variant="call"
+							stage={isStage}
 							transition={selectPoppedOutOverlayTransition(poppedOutTransition.snapshot)}
 							onTransitionEnd={poppedOutTransition.handleTransitionEnd}
 							data-flx="voice.voice-call-view.voice-call-view-inner.popped-out-overlay"
@@ -769,7 +849,7 @@ const VoiceCallPendingView = observer(function VoiceCallPendingView({
 	const FullscreenButtonIcon = useMemo(() => {
 		const BaseIcon = isVoiceCallAppFullscreen ? CornersInIcon : CornersOutIcon;
 		const BoldIcon = forwardRef<SVGSVGElement, React.ComponentProps<typeof BaseIcon>>((props, ref) => (
-			<BaseIcon ref={ref} weight="bold" data-flx="voice.voice-call-view.pending.bold-icon.base-icon" {...props} />
+			<BaseIcon ref={ref} weight="fill" data-flx="voice.voice-call-view.pending.bold-icon.base-icon" {...props} />
 		));
 		BoldIcon.displayName = 'PendingFullscreenButtonIcon';
 		return BoldIcon;
@@ -801,10 +881,11 @@ const VoiceCallPendingView = observer(function VoiceCallPendingView({
 					<FocusRing offset={-2} data-flx="voice.voice-call-view.pending.focus-ring">
 						<button
 							type="button"
-							className={clsx(
-								isMobile ? channelHeaderStyles.backButton : channelHeaderStyles.backButtonDesktop,
-								styles.voiceHeaderBackButton,
-							)}
+							className={
+								isMobile
+									? channelHeaderStyles.backButton
+									: clsx(channelHeaderStyles.backButtonDesktop, styles.voiceHeaderBackButton)
+							}
 							onClick={handleBackClick}
 							aria-label={i18n._(BACK_TO_VOICE_CHANNEL_DESCRIPTOR)}
 							data-flx="voice.voice-call-view.pending.button.back-click"
@@ -816,7 +897,11 @@ const VoiceCallPendingView = observer(function VoiceCallPendingView({
 									data-flx="voice.voice-call-view.pending.arrow-left-icon"
 								/>
 							) : (
-								<ListIcon className={channelHeaderStyles.backIcon} data-flx="voice.voice-call-view.pending.list-icon" />
+								<ListIcon
+									weight="bold"
+									className={channelHeaderStyles.backIcon}
+									data-flx="voice.voice-call-view.pending.list-icon"
+								/>
 							)}
 						</button>
 					</FocusRing>
@@ -828,7 +913,11 @@ const VoiceCallPendingView = observer(function VoiceCallPendingView({
 							className={channelHeaderStyles.channelInfoContainer}
 							data-flx="voice.voice-call-view.pending.channel-info-container"
 						>
-							{ChannelUtils.getIcon(channel, {className: channelHeaderStyles.channelIcon})}
+							<ChannelIcon
+								channel={channel}
+								className={channelHeaderStyles.channelIcon}
+								data-flx="voice.voice-call-view.voice-call-pending-view.channel-icon"
+							/>
 							<span className={channelHeaderStyles.channelName} data-flx="voice.voice-call-view.pending.channel-name">
 								{channel.name ?? ''}
 							</span>

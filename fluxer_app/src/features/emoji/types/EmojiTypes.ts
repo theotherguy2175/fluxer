@@ -2,7 +2,7 @@
 
 import type {UserPartial} from '@fluxer/schema/src/domains/user/UserResponseSchemas';
 
-export interface GuildEmojiShape {
+interface GuildEmojiShape {
 	id: string;
 	guildId: string;
 	name: string;
@@ -18,6 +18,7 @@ export interface UnicodeEmoji {
 	uniqueName: string;
 	name: string;
 	names: ReadonlyArray<string>;
+	displayName: string;
 	keywords?: ReadonlyArray<string>;
 	allNamesString: string;
 	url?: string;

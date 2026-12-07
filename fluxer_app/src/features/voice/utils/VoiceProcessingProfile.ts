@@ -88,10 +88,6 @@ export function resolveVoiceProcessing(
 	return {...profile, stereoCapture: resolveStereoCapture(profile, stereoPreferred)};
 }
 
-export function resolveVoiceProcessingFromState(store: typeof VoiceSettings): ResolvedVoiceProcessing {
-	return resolveVoiceProcessingFromStateForMode(store, store.voiceProcessingMode);
-}
-
 export function resolveVoiceProcessingFromStateForDeviceLabel(
 	store: typeof VoiceSettings,
 	label: string | null | undefined,
@@ -126,6 +122,16 @@ export function getActiveInputDeviceLabel(store: typeof VoiceSettings): string |
 
 export function getActiveVoiceProcessingMode(store: typeof VoiceSettings): VoiceProcessingMode {
 	return store.getVoiceProcessingModeForDeviceLabel(getActiveInputDeviceLabel(store));
+}
+
+export function buildRecordingAudioConstraints(store: typeof VoiceSettings): MediaTrackConstraints {
+	const profile = resolveVoiceProcessingFromStateForDeviceLabel(store, getActiveInputDeviceLabel(store));
+	return {
+		echoCancellation: profile.echoCancellation,
+		noiseSuppression: profile.noiseSuppressionBackend !== 'none',
+		autoGainControl: profile.autoGainControl,
+		...(store.inputDeviceId === 'default' ? {} : {deviceId: {ideal: store.inputDeviceId}}),
+	};
 }
 
 export function applyContentHintToTrack(track: MediaStreamTrack, hint: '' | 'speech' | 'music'): void {

@@ -4,14 +4,7 @@ const {existsSync} = require('node:fs');
 const {createHash} = require('node:crypto');
 const {join, sep} = require('node:path');
 const {createNativeLoadError, loadNativeBinding} = require('./loader-diagnostics.cjs');
-const {
-	base64Url,
-	clientDataJSON,
-	nativeFileName,
-	normalizeCreateOptions,
-	normalizeGetOptions,
-	transportBits,
-} = require('./pure.cjs');
+const {base64Url, nativeFileName, normalizeCreateOptions, normalizeGetOptions} = require('./pure.cjs');
 const MODULE_NAME = '@fluxer/webauthn';
 const SKIP_NATIVE_PROBE_ENV = 'FLUXER_WEBAUTHN_SKIP_NATIVE_PROBE';
 
@@ -135,6 +128,10 @@ async function get(options) {
 	return rawIdCredential(result.rawId, response, result.authenticatorAttachment);
 }
 
+function cancel() {
+	if (binding && typeof binding.cancel === 'function') binding.cancel();
+}
+
 function getBackendInfo() {
 	if (!binding || typeof binding.getBackendInfo !== 'function') {
 		return {
@@ -153,18 +150,10 @@ function getBackendInfo() {
 }
 
 module.exports = {
+	cancel,
 	create,
 	get,
 	getBackendInfo,
 	isSupported,
 	loadError,
-	_private: {
-		base64Url,
-		clientDataJSON,
-		nativeFileName,
-		normalizeCreateOptions,
-		normalizeGetOptions,
-		resolveNativeRoot,
-		transportBits,
-	},
 };

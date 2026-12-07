@@ -4,12 +4,12 @@ import Emoji from '@app/features/emoji/state/Emoji';
 import type {FlatEmoji, UnicodeEmoji} from '@app/features/emoji/types/EmojiTypes';
 import UnicodeEmojis from '@app/features/expressions/utils/UnicodeEmojis';
 
-export interface EmojiDisplayData {
+interface EmojiDisplayData {
 	surrogates: string;
 	url: string | undefined;
 }
 
-export function getSkinTonedEmoji(emoji: FlatEmoji, skinTone: string): UnicodeEmoji | null {
+function getSkinTonedEmoji(emoji: FlatEmoji, skinTone: string): UnicodeEmoji | null {
 	if (!emoji.hasSkinTones || !skinTone || !emoji.uniqueName) {
 		return null;
 	}

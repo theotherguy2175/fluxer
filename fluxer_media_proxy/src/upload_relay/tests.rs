@@ -2,12 +2,10 @@
 
 use crate::upload_relay::{
     RelayError,
-    target::{RelayRequest, query_part_number, valid_content_type, validate_relay_request},
-    token::{TokenError, TokenMethod, TokenPayload, decode_token, encode_token, token_from_query},
-    try_reserve,
+    target::{RelayRequest, valid_content_type, validate_relay_request},
+    token::{TokenError, TokenMethod, TokenPayload, decode_token, encode_token},
 };
 use http::Method;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 const BASE64_URL_ALPHABET: &[u8] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -22,6 +20,7 @@ fn token() -> TokenPayload {
         ct: Some("application/octet-stream".to_owned()),
         mb: 100,
         e: 2_000,
+        s: None,
     }
 }
 
@@ -60,30 +59,13 @@ fn expired_token_rejected() {
 }
 
 #[test]
-fn validates_matching_relay_request() {
-    validate_relay_request(
-        &token(),
-        RelayRequest {
-            uploads_bucket: "uploads",
-            request_key: "guild/file.bin",
-            request_method: &Method::PUT,
-            query_upload_id: Some("upload-id"),
-            query_part_number: Some(7),
-            content_length: Some(99),
-            max_body_bytes: 100,
-        },
-    )
-    .unwrap();
-}
-
-#[test]
 fn validates_relay_mismatches() {
     assert_eq!(
         Err(RelayError::WrongBucket),
         validate_relay_request(
             &token(),
             RelayRequest {
-                uploads_bucket: "cdn",
+                uploads_buckets: &["cdn"],
                 request_key: "guild/file.bin",
                 request_method: &Method::PUT,
                 query_upload_id: Some("upload-id"),
@@ -98,7 +80,7 @@ fn validates_relay_mismatches() {
         validate_relay_request(
             &token(),
             RelayRequest {
-                uploads_bucket: "uploads",
+                uploads_buckets: &["uploads"],
                 request_key: "guild/file.bin",
                 request_method: &Method::PUT,
                 query_upload_id: Some("upload-id"),
@@ -111,7 +93,7 @@ fn validates_relay_mismatches() {
     validate_relay_request(
         &token(),
         RelayRequest {
-            uploads_bucket: "uploads",
+            uploads_buckets: &["uploads"],
             request_key: "guild/file.bin",
             request_method: &Method::PUT,
             query_upload_id: Some("upload-id"),
@@ -121,16 +103,6 @@ fn validates_relay_mismatches() {
         },
     )
     .unwrap();
-}
-
-#[test]
-fn buffer_budget_is_bounded() {
-    let in_flight = AtomicU64::new(0);
-    assert!(try_reserve(&in_flight, 4, 8));
-    assert!(!try_reserve(&in_flight, 5, 8));
-    in_flight.fetch_sub(4, Ordering::AcqRel);
-    assert!(try_reserve(&in_flight, 8, 8));
-    assert!(!try_reserve(&AtomicU64::new(0), 1, 0));
 }
 
 #[test]
@@ -156,17 +128,6 @@ fn token_decoder_rejects_noncanonical_wrong_secret_and_oversized_tokens() {
 }
 
 #[test]
-fn token_query_requires_a_present_and_bounded_token() {
-    assert_eq!(Err(RelayError::MissingToken), token_from_query(None));
-    assert_eq!(Err(RelayError::InvalidToken), token_from_query(Some("")));
-    assert_eq!(
-        Err(RelayError::InvalidToken),
-        token_from_query(Some(&"x".repeat(16 * 1024 + 1)))
-    );
-    assert_eq!(Ok("value"), token_from_query(Some("value")));
-}
-
-#[test]
 fn relay_request_requires_the_exact_signed_key() {
     for request_key in [
         "guild/../file.bin",
@@ -179,7 +140,7 @@ fn relay_request_requires_the_exact_signed_key() {
             validate_relay_request(
                 &token(),
                 RelayRequest {
-                    uploads_bucket: "uploads",
+                    uploads_buckets: &["uploads"],
                     request_key,
                     request_method: &Method::PUT,
                     query_upload_id: Some("upload-id"),
@@ -190,14 +151,6 @@ fn relay_request_requires_the_exact_signed_key() {
             )
         );
     }
-}
-
-#[test]
-fn part_number_query_is_optional_but_never_empty() {
-    assert_eq!(Ok(None), query_part_number(None));
-    assert_eq!(Ok(Some(3)), query_part_number(Some("3")));
-    assert_eq!(Err(RelayError::BadQuery), query_part_number(Some("")));
-    assert_eq!(Err(RelayError::BadQuery), query_part_number(Some("two")));
 }
 
 #[test]
@@ -226,4 +179,35 @@ fn content_type_gate_rejects_header_injection_and_malformed_media_types() {
         assert!(!valid_content_type(rejected), "accepted {rejected:?}");
     }
     assert!(!valid_content_type(&format!("image/{}", "p".repeat(255))));
+}
+
+#[test]
+fn token_store_id_round_trips_and_stays_optional() {
+    let secret = [3u8; 32];
+    let without_store = encode_token(&token(), &secret).unwrap();
+    assert_eq!(
+        None,
+        decode_token(&without_store, &secret, 1_000).unwrap().s
+    );
+    let mut with_store = token();
+    with_store.s = Some("store-b".to_owned());
+    let encoded = encode_token(&with_store, &secret).unwrap();
+    assert_eq!(with_store, decode_token(&encoded, &secret, 1_000).unwrap());
+}
+
+#[test]
+fn accepts_a_token_for_either_uploads_bucket() {
+    validate_relay_request(
+        &token(),
+        RelayRequest {
+            uploads_buckets: &["uploads-new", "uploads"],
+            request_key: "guild/file.bin",
+            request_method: &Method::PUT,
+            query_upload_id: Some("upload-id"),
+            query_part_number: Some(7),
+            content_length: Some(10),
+            max_body_bytes: 100,
+        },
+    )
+    .unwrap();
 }

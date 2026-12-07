@@ -2,19 +2,13 @@
 
 import styles from '@app/features/app/components/dialogs/components/ClientInfo.module.css';
 import Config from '@app/features/app/config/Config';
-import DeveloperMode from '@app/features/devtools/state/DeveloperMode';
 import {UNKNOWN_DESCRIPTOR} from '@app/features/i18n/utils/CommonMessageDescriptors';
-import {
-	formatClientBuildInfo,
-	formatReleaseChannelLabel,
-	getClientInfo,
-	getClientInfoSync,
-} from '@app/features/platform/utils/ClientInfo';
+import {formatClientBuildInfo, getClientInfo, getClientInfoSync} from '@app/features/platform/utils/ClientInfo';
 import * as TextCopyCommands from '@app/features/ui/commands/TextCopyCommands';
-import * as ToastCommands from '@app/features/ui/commands/ToastCommands';
 import FocusRing from '@app/features/ui/focus_ring/FocusRing';
 import {Tooltip} from '@app/features/ui/tooltip/Tooltip';
 import {isDesktop} from '@app/features/ui/utils/NativeUtils';
+import {formatReleaseChannelLabel} from '@fluxer/desktop_ipc/src/DesktopLabels';
 import {msg} from '@lingui/core/macro';
 import {useLingui} from '@lingui/react/macro';
 import {observer} from 'mobx-react-lite';
@@ -37,10 +31,6 @@ const WEB_BUILD_SECONDARY_WITH_CHANNEL_DESCRIPTOR = msg({
 const DESKTOP_BUILD_DESCRIPTOR = msg({
 	message: '{desktopChannel} Desktop {desktopVersion}',
 	comment: 'Client info desktop build identifier line. Example: "Canary Desktop 2026.419.3". Preserve placeholders.',
-});
-const YOU_ARE_NOW_A_DEVELOPER_DESCRIPTOR = msg({
-	message: 'You are now a developer!',
-	comment: 'Body text in the settings dialog client info.',
 });
 const CLICK_TO_COPY_DESCRIPTOR = msg({
 	message: 'Click to copy',
@@ -79,8 +69,8 @@ export const ClientInfo = observer(() => {
 		return `${parts.join(' ')}${archSuffix}`.trim();
 	};
 	const osDescription = buildOsDescription();
-	const releaseChannel = formatReleaseChannelLabel(Config.PUBLIC_RELEASE_CHANNEL);
-	const buildVersion = Config.PUBLIC_BUILD_VERSION || 'dev';
+	const releaseChannel = formatReleaseChannelLabel(Config.RELEASE_CHANNEL);
+	const buildVersion = Config.BUILD_VERSION || 'dev';
 	const desktopReleaseChannel = desktopChannel ? formatReleaseChannelLabel(desktopChannel) : null;
 	const primaryDesktopReleaseChannel = desktopReleaseChannel ?? releaseChannel;
 	const desktopVersionLabel = desktopVersion;
@@ -90,19 +80,15 @@ export const ClientInfo = observer(() => {
 				desktopVersion: desktopVersionLabel,
 			})
 		: null;
-	const buildLabel = desktopBuildLabel
-		? primaryDesktopReleaseChannel === releaseChannel
-			? i18n._(WEB_BUILD_SECONDARY_DESCRIPTOR, {buildVersion})
-			: i18n._(WEB_BUILD_SECONDARY_WITH_CHANNEL_DESCRIPTOR, {releaseChannel, buildVersion})
-		: i18n._(WEB_BUILD_DESCRIPTOR, {
-				releaseChannel,
-				buildVersion,
-			});
+	let buildLabel: string;
+	if (!desktopBuildLabel) {
+		buildLabel = i18n._(WEB_BUILD_DESCRIPTOR, {releaseChannel, buildVersion});
+	} else if (primaryDesktopReleaseChannel === releaseChannel) {
+		buildLabel = i18n._(WEB_BUILD_SECONDARY_DESCRIPTOR, {buildVersion});
+	} else {
+		buildLabel = i18n._(WEB_BUILD_SECONDARY_WITH_CHANNEL_DESCRIPTOR, {releaseChannel, buildVersion});
+	}
 	const onClick = () => {
-		const justUnlocked = DeveloperMode.registerBuildTap();
-		if (justUnlocked) {
-			ToastCommands.success(i18n._(YOU_ARE_NOW_A_DEVELOPER_DESCRIPTOR));
-		}
 		TextCopyCommands.copy(i18n, formatClientBuildInfo(clientInfo, {unknownLabel}));
 	};
 	return (

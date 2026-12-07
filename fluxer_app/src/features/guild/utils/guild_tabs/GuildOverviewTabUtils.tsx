@@ -74,7 +74,7 @@ function getEmptyGuildOverviewFormValues(): FormInputs {
 	};
 }
 
-export interface AfkTimeoutOptionRaw {
+interface AfkTimeoutOptionRaw {
 	value: number;
 	label: MessageDescriptor;
 }
@@ -86,11 +86,6 @@ export const afkTimeoutOptionsRaw: Array<AfkTimeoutOptionRaw> = [
 	{value: 1800, label: THIRTY_MINUTES_DURATION_DESCRIPTOR},
 	{value: 3600, label: ONE_HOUR_DURATION_DESCRIPTOR},
 ];
-
-export interface SelectOption {
-	value: string | null;
-	label: string;
-}
 
 export function useGuildOverviewData(guildId: string) {
 	const {i18n} = useLingui();

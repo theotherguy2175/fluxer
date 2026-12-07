@@ -8,17 +8,17 @@ import type {Channel} from '@app/features/channel/models/Channel';
 import * as ChannelUtils from '@app/features/channel/utils/ChannelUtils';
 import type {Guild} from '@app/features/guild/models/Guild';
 import Guilds from '@app/features/guild/state/Guilds';
-import type {GuildMember} from '@app/features/member/models/GuildMember';
 import GuildMembers from '@app/features/member/state/GuildMembers';
 import {resolveSearchChannelDisplayName} from '@app/features/search/utils/SearchQueryParser';
 import type {SearchSegment} from '@app/features/search/utils/SearchSegmentManager';
 import type {MessageSearchScope, SearchFilterOption} from '@app/features/search/utils/SearchUtils';
+import {TextChannelIcon} from '@app/features/ui/components/icons/TextChannelIcon';
 import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
 import type {IconProps} from '@phosphor-icons/react';
-import {ChatCenteredDotsIcon, ChatCircleIcon, GlobeIcon, HashIcon, UsersIcon} from '@phosphor-icons/react';
+import {ChatCenteredDotsIcon, ChatCircleIcon, GlobeIcon, UsersIcon} from '@phosphor-icons/react';
 
 export const SCOPE_ICON_COMPONENTS: Record<MessageSearchScope, React.ComponentType<IconProps>> = {
-	current: HashIcon,
+	current: TextChannelIcon,
 	all_dms: ChatCircleIcon,
 	open_dms: ChatCenteredDotsIcon,
 	all_guilds: GlobeIcon,
@@ -39,7 +39,7 @@ export function filterRequiresValue(filter: SearchFilterOption): boolean {
 
 export const PLAINTEXT_SUGGESTION_FILTER_KEYS: ReadonlyArray<string> = ['from', 'in', 'mentions'];
 export const PLAINTEXT_SUGGESTIONS_PER_FILTER = 3;
-export const INLINE_FILTER_KEYS: ReadonlyArray<string> = ['from', 'in', 'has', 'mentions'];
+const INLINE_FILTER_KEYS: ReadonlyArray<string> = ['from', 'in', 'has', 'mentions'];
 
 export interface SearchFilterEligibility {
 	isInGuildChannel: boolean;
@@ -71,7 +71,7 @@ export function orderInlineFilterOptions(
 	return ordered;
 }
 
-export function listDiscoverableFilterOptions(
+function listDiscoverableFilterOptions(
 	options: ReadonlyArray<SearchFilterOption>,
 	eligibility: SearchFilterEligibility,
 ): Array<SearchFilterOption> {
@@ -114,14 +114,14 @@ export function resolveMessageSearchCurrentWord({value, cursorPosition}: Message
 	return value.slice(wordStart, boundedCursorPosition);
 }
 
-export interface TokenInsertionResult {
+interface TokenInsertionResult {
 	newText: string;
 	newCursorPos: number;
 	insertedDisplay: string;
 	insertedLength: number;
 }
 
-export interface TokenInsertionInput {
+interface TokenInsertionInput {
 	textBeforeCursor: string;
 	textAfterCursor: string;
 	lastWordStart: number;
@@ -133,12 +133,12 @@ export interface TokenInsertionInput {
 const SEARCH_TOKEN_QUOTE_TRIGGER = /[\\" ]/;
 const SEARCH_TOKEN_ESCAPE = /[\\"]/g;
 
-export function quoteSearchTokenValue(value: string): string {
+function quoteSearchTokenValue(value: string): string {
 	if (!SEARCH_TOKEN_QUOTE_TRIGGER.test(value)) return value;
 	return `"${value.replace(SEARCH_TOKEN_ESCAPE, (match) => `\\${match}`)}"`;
 }
 
-export function computeTokenInsertion({
+function computeTokenInsertion({
 	textBeforeCursor,
 	textAfterCursor,
 	lastWordStart,
@@ -234,18 +234,6 @@ export function replaceSearchTokenAtCursor(input: SearchTokenReplacementInput): 
 	};
 }
 
-export function deduplicateMembers(members: Array<GuildMember>): Array<GuildMember> {
-	const seen = new Set<string>();
-	const result: Array<GuildMember> = [];
-	for (const member of members) {
-		if (!seen.has(member.user.id)) {
-			seen.add(member.user.id);
-			result.push(member);
-		}
-	}
-	return result;
-}
-
 export function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null): void {
 	if (!ref) {
 		return;
@@ -283,8 +271,8 @@ export function isUserFilterKey(filterKey: string): boolean {
 	}
 }
 
-export type DmChannelSuggestionMode = 'none' | 'current' | 'open' | 'all';
-export type GuildChannelSuggestionMode = 'none' | 'current_guild' | 'all_guilds';
+type DmChannelSuggestionMode = 'none' | 'current' | 'open' | 'all';
+type GuildChannelSuggestionMode = 'none' | 'current_guild' | 'all_guilds';
 
 export interface ChannelSuggestionSearchPlan {
 	dmMode: DmChannelSuggestionMode;
@@ -377,7 +365,7 @@ export function getUserGuildSearchPlan(
 	};
 }
 
-export type MemberSearchBoosters = Record<string, number>;
+type MemberSearchBoosters = Record<string, number>;
 
 export function buildUserSearchBoosters(
 	channel: Channel | undefined,
