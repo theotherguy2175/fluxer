@@ -72,6 +72,7 @@ import VoiceMeshPeers from '@app/features/voice/engine/mesh/VoiceMeshPeers';
 import {isVoiceMeshRoom} from '@app/features/voice/engine/mesh/VoiceMeshRoom';
 import ScreenShareCodecNegotiation from '@app/features/voice/engine/ScreenShareCodecNegotiation';
 import ScreenSharePublicationMigration from '@app/features/voice/engine/ScreenSharePublicationMigration';
+import SoundboardPlaybackEngine from '@app/features/voice/engine/SoundboardPlaybackEngine';
 import {Store, useStoreVersion} from '@app/features/voice/engine/Store';
 import {shouldMoveToAfkOnTick} from '@app/features/voice/engine/VoiceAfkTracking';
 import {
@@ -1442,6 +1443,7 @@ class MediaEngineFacade extends Store {
 		if (reason !== 'server' && connectionId) {
 			sendVoiceStateDisconnect(guildId, connectionId);
 		}
+		SoundboardPlaybackEngine.stopAll();
 		SoundCommands.playSound(SoundType.VoiceDisconnect);
 		VoiceCallLayout.reset();
 		voiceEngineV2AppMediaStateAdapter.resetLocalMediaState('disconnect');
