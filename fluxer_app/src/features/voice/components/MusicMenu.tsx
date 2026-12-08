@@ -222,6 +222,14 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 	const libraryVersion = MusicSession.libraryVersion(guildId);
 
 	useEffect(() => {
+		MusicSession.configureSourcesRemote({
+			load: GuildMusicCommands.getSourcePreferences,
+			save: GuildMusicCommands.saveSourcePreferences,
+		});
+		void MusicSession.syncSources(guildId);
+	}, [guildId]);
+
+	useEffect(() => {
 		let cancelled = false;
 		void GuildMusicCommands.navidromeStatus(guildId).then((result) => {
 			if (!cancelled) setNavidromeStatus(result);

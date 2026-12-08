@@ -115,6 +115,10 @@ export class GuildMusicService {
 		};
 	}
 
+	isEnabled(): boolean {
+		return this.instanceLimits().enabled;
+	}
+
 	assertEnabled(): void {
 		if (!this.instanceLimits().enabled) {
 			throw new FeatureTemporarilyDisabledError();
@@ -360,6 +364,19 @@ export class GuildMusicService {
 
 	async isNavidromeActiveForGuild(guildId: GuildID): Promise<boolean> {
 		return (await this.activeNavidromeClient(guildId)) != null;
+	}
+
+	/** The caller's own ticked music sources in this community, or null when they never saved any. */
+	async getSourcePreferences(userId: UserID, guildId: GuildID): Promise<Array<string> | null> {
+		await this.gatewayService.getGuildData({guildId, userId});
+		return this.repository.getUserSources(userId, guildId);
+	}
+
+	async setSourcePreferences(userId: UserID, guildId: GuildID, keys: ReadonlyArray<string>): Promise<Array<string>> {
+		await this.gatewayService.getGuildData({guildId, userId});
+		const unique = [...new Set(keys)];
+		await this.repository.setUserSources(userId, guildId, unique);
+		return unique;
 	}
 
 	async getSettings(userId: UserID, guildId: GuildID) {

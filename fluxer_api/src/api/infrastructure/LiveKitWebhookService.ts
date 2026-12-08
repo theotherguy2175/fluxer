@@ -67,6 +67,7 @@ export class LiveKitWebhookService {
 		private voiceTopology: VoiceTopology,
 		private stageBatcher: StageWebhookBatcher | null = null,
 		private onStageSpeakerChange: ((guildId: GuildID, channelId: ChannelID) => void) | null = null,
+		private onGuildVoiceLeave: ((guildId: GuildID, channelId: ChannelID) => void) | null = null,
 	) {
 		this.receivers = new Map();
 		this.serversByKey = new Map();
@@ -517,6 +518,9 @@ export class LiveKitWebhookService {
 				},
 				'LiveKit participant_left voice disconnect result',
 			);
+			if (context.type === 'guild') {
+				this.onGuildVoiceLeave?.(context.guildId, context.channelId);
+			}
 		} catch (error) {
 			Logger.error({error, type: context.type}, 'Error processing participant_left');
 		}

@@ -3,9 +3,14 @@
 import type {GuildID, MusicPlaylistID, MusicTrackID, UserID} from '../../BrandedTypes';
 import {createMusicTrackID} from '../../BrandedTypes';
 import {deleteOneOrMany, fetchMany, fetchOne, upsertOne} from '../../database/CassandraQueryExecution';
-import type {GuildMusicPlaylistRow, GuildMusicSettingsRow, GuildMusicTrackRow} from '../../database/types/GuildTypes';
+import type {
+	GuildMusicPlaylistRow,
+	GuildMusicSettingsRow,
+	GuildMusicTrackRow,
+	UserGuildMusicSourcesRow,
+} from '../../database/types/GuildTypes';
 import {GuildMusicTrack} from '../../models/GuildMusicTrack';
-import {GuildMusicPlaylists, GuildMusicSettings, GuildMusicTracks} from '../../Tables';
+import {GuildMusicPlaylists, GuildMusicSettings, GuildMusicTracks, UserGuildMusicSources} from '../../Tables';
 
 const LIST_TRACKS_CQL = GuildMusicTracks.selectCql({
 	where: GuildMusicTracks.where.eq('guild_id'),
@@ -24,6 +29,11 @@ const FETCH_PLAYLIST_CQL = GuildMusicPlaylists.selectCql({
 
 const FETCH_SETTINGS_CQL = GuildMusicSettings.selectCql({
 	where: GuildMusicSettings.where.eq('guild_id'),
+	limit: 1,
+});
+
+const FETCH_USER_SOURCES_CQL = UserGuildMusicSources.selectCql({
+	where: [UserGuildMusicSources.where.eq('user_id'), UserGuildMusicSources.where.eq('guild_id')],
 	limit: 1,
 });
 
@@ -120,6 +130,28 @@ export class GuildMusicRepository {
 
 	async getSettings(guildId: GuildID): Promise<GuildMusicSettingsRow | null> {
 		return fetchOne<GuildMusicSettingsRow>(FETCH_SETTINGS_CQL, {guild_id: guildId});
+	}
+
+	async getUserSources(userId: UserID, guildId: GuildID): Promise<Array<string> | null> {
+		const row = await fetchOne<UserGuildMusicSourcesRow>(FETCH_USER_SOURCES_CQL, {user_id: userId, guild_id: guildId});
+		if (!row) return null;
+		try {
+			const parsed: unknown = JSON.parse(row.source_keys);
+			return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === 'string') : [];
+		} catch {
+			return [];
+		}
+	}
+
+	async setUserSources(userId: UserID, guildId: GuildID, keys: ReadonlyArray<string>): Promise<void> {
+		await upsertOne(
+			UserGuildMusicSources.upsertAll({
+				user_id: userId,
+				guild_id: guildId,
+				source_keys: JSON.stringify(keys),
+				version: 1,
+			}),
+		);
 	}
 
 	async upsertSettings(settings: GuildMusicSettingsRow): Promise<GuildMusicSettingsRow> {

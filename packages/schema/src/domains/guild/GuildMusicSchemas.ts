@@ -273,6 +273,24 @@ export type NavidromeTestResponse = z.infer<typeof NavidromeTestResponse>;
 export type GuildMusicSettingsResponse = z.infer<typeof GuildMusicSettingsResponse>;
 export type GuildMusicSettingsUpdateRequest = z.infer<typeof GuildMusicSettingsUpdateRequest>;
 
+export const MUSIC_SOURCE_KEY_PATTERN =
+	/^(library|navidrome_library|playlist:\d{1,32}|navidrome_playlist:[A-Za-z0-9_-]{1,64})$/;
+
+export const GuildMusicSourcePreferencesRequest = z.object({
+	source_keys: z
+		.array(z.string().regex(MUSIC_SOURCE_KEY_PATTERN))
+		.max(100)
+		.describe('The music sources the caller has ticked in this community'),
+});
+
+export type GuildMusicSourcePreferencesRequest = z.infer<typeof GuildMusicSourcePreferencesRequest>;
+
+export const GuildMusicSourcePreferencesResponse = z.object({
+	source_keys: z.array(z.string()).nullable().describe('Null when the caller never saved a selection here'),
+});
+
+export type GuildMusicSourcePreferencesResponse = z.infer<typeof GuildMusicSourcePreferencesResponse>;
+
 export const SubsonicSearchQuery = z.object({q: createStringType(1, 100)});
 
 export const SubsonicAlbumListQuery = z.object({
