@@ -480,6 +480,24 @@ export class GuildMusicSessionService {
 		});
 	}
 
+	/**
+	 * Pauses the session once the last person has left the voice channel, so music does not keep "playing" to an
+	 * empty room and then carry on mid-track for whoever joins next. Best effort: never throws.
+	 */
+	async pauseIfEmpty(guildId: GuildID, channelId: ChannelID): Promise<void> {
+		try {
+			if (!this.musicService.isEnabled()) return;
+			const listeners = await this.getVoiceUserIds(guildId, channelId);
+			if (listeners.length > 0) return;
+			await this.mutateAsGuild(channelId, guildId, async (session, _guildId, nowMs) => {
+				if (session.status !== 'playing') return null;
+				return {...session, status: 'paused', positionMs: this.currentPositionMs(session, nowMs), atMs: nowMs};
+			});
+		} catch (error) {
+			Logger.warn({error, channelId: channelId.toString()}, 'Failed to pause music in an empty voice channel');
+		}
+	}
+
 	async stop(userId: UserID, channelId: ChannelID): Promise<MusicStatePayload> {
 		return this.mutate(userId, channelId, async (session, _guildId, nowMs) => {
 			if (session.status === 'stopped') return null;

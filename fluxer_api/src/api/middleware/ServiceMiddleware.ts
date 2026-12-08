@@ -221,6 +221,7 @@ function getLiveKitWebhookService(): LiveKitWebhookService | null {
 						assigner: getStageRoomAssigner(),
 						relayClient: getStageRelayClient(),
 					}),
+				(guildId, channelId) => void getGuildMusicSessionService().pauseIfEmpty(guildId, channelId),
 			);
 		}
 	}

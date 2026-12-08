@@ -11,6 +11,8 @@ import type {
 	GuildMusicPlaylistResponse,
 	GuildMusicSettingsResponse,
 	GuildMusicSettingsUpdateRequest,
+	GuildMusicSourcePreferencesRequest,
+	GuildMusicSourcePreferencesResponse,
 	GuildMusicTrackResponse,
 	MusicStateResponse,
 	NavidromeTestResponse,
@@ -100,6 +102,25 @@ export async function navidromeStatus(guildId: string): Promise<SubsonicStatusRe
 	} catch (error) {
 		logger.debug(`Could not check Navidrome availability for guild ${guildId}:`, error);
 		return {enabled: false, add_permission: 'manage_guild'};
+	}
+}
+
+export async function getSourcePreferences(guildId: string): Promise<Array<string> | null> {
+	try {
+		const response = await http.get<GuildMusicSourcePreferencesResponse>(Endpoints.GUILD_MUSIC_SOURCES(guildId));
+		return response.body.source_keys;
+	} catch (error) {
+		logger.debug(`Could not load saved music sources for guild ${guildId}:`, error);
+		return null;
+	}
+}
+
+export async function saveSourcePreferences(guildId: string, sourceKeys: ReadonlyArray<string>): Promise<void> {
+	try {
+		const body: GuildMusicSourcePreferencesRequest = {source_keys: [...sourceKeys]};
+		await http.put(Endpoints.GUILD_MUSIC_SOURCES(guildId), {body});
+	} catch (error) {
+		logger.debug(`Could not save music sources for guild ${guildId}:`, error);
 	}
 }
 

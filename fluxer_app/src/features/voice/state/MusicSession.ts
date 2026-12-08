@@ -74,7 +74,14 @@ export function sourceRefFromKey(key: string): {type: MusicSourceType; id?: stri
 	return null;
 }
 
+interface SourcesRemote {
+	load(guildId: string): Promise<Array<string> | null>;
+	save(guildId: string, keys: ReadonlyArray<string>): Promise<void>;
+}
+
 class MusicSession {
+	private sourcesRemote: SourcesRemote | null = null;
+	private syncedGuilds = new Set<string>();
 	state: MusicStateResponse | null = null;
 	volumePercent = loadVolume();
 	muted = readStorage(MUTED_STORAGE_KEY) === '1';
@@ -117,11 +124,37 @@ class MusicSession {
 		return this.selectedSourceKeys[guildId] ?? DEFAULT_SOURCE_KEYS;
 	}
 
+	/** Where the ticked sources are kept besides this browser, so they follow the user across devices. */
+	configureSourcesRemote(remote: SourcesRemote): void {
+		this.sourcesRemote = remote;
+	}
+
+	/**
+	 * Adopts the selection saved on the server for this community. A server that has none yet is seeded from this
+	 * browser's copy, so selections made before the server kept them are not lost. Runs once per community.
+	 */
+	async syncSources(guildId: string): Promise<void> {
+		const remote = this.sourcesRemote;
+		if (!remote || this.syncedGuilds.has(guildId)) return;
+		this.syncedGuilds.add(guildId);
+		const saved = await remote.load(guildId);
+		if (saved) {
+			this.selectedSourceKeys = {...this.selectedSourceKeys, [guildId]: saved};
+			writeStorage(SOURCES_STORAGE_KEY, JSON.stringify(this.selectedSourceKeys));
+		} else if (this.selectedSourceKeys[guildId]) {
+			void remote.save(guildId, this.selectedSourceKeys[guildId]);
+		}
+	}
+
+	private storeSources(guildId: string, keys: Array<string>): void {
+		this.selectedSourceKeys = {...this.selectedSourceKeys, [guildId]: keys};
+		writeStorage(SOURCES_STORAGE_KEY, JSON.stringify(this.selectedSourceKeys));
+		if (this.sourcesRemote) void this.sourcesRemote.save(guildId, keys);
+	}
+
 	toggleSource(guildId: string, key: string): void {
 		const current = this.selectedSources(guildId);
-		const next = current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key];
-		this.selectedSourceKeys = {...this.selectedSourceKeys, [guildId]: next};
-		writeStorage(SOURCES_STORAGE_KEY, JSON.stringify(this.selectedSourceKeys));
+		this.storeSources(guildId, current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key]);
 	}
 
 	/** Ticks or clears several sources at once (a whole group). */
@@ -130,8 +163,7 @@ class MusicSession {
 		const next = selected
 			? [...current, ...keys.filter((key) => !current.includes(key))]
 			: current.filter((key) => !keys.includes(key));
-		this.selectedSourceKeys = {...this.selectedSourceKeys, [guildId]: next};
-		writeStorage(SOURCES_STORAGE_KEY, JSON.stringify(this.selectedSourceKeys));
+		this.storeSources(guildId, next);
 	}
 
 	isGroupCollapsed(guildId: string, groupId: string): boolean {

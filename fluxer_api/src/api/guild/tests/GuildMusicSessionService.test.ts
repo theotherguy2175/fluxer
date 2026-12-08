@@ -57,6 +57,7 @@ function createHarness(voiceUserIds: Array<string> = ['1', '2']) {
 	};
 	const musicService = {
 		assertEnabled: vi.fn(),
+		isEnabled: vi.fn(() => true),
 		getTrackEntry: vi.fn(async (_guildId: bigint, trackId: bigint) => {
 			const durationMs = DURATIONS.get(trackId);
 			if (durationMs == null) return null;
@@ -169,6 +170,24 @@ describe('GuildMusicSessionService', () => {
 		expect(resumed.status).toBe('playing');
 		h.advance(5_000);
 		expect((await h.service.getState(BOB, CHANNEL)).position_ms).toBe(15_000);
+	});
+
+	it('pauses the music, keeping its position, once the last person leaves the voice channel', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]});
+		h.advance(10_000);
+		h.gateway.getVoiceStatesForChannel.mockResolvedValue({voiceStates: []});
+		await h.service.pauseIfEmpty(GUILD, CHANNEL);
+		h.gateway.getVoiceStatesForChannel.mockResolvedValue({voiceStates: [{userId: '2'}]});
+		h.advance(60_000);
+		const state = await h.service.getState(BOB, CHANNEL);
+		expect(state.status).toBe('paused');
+		expect(state.position_ms).toBe(10_000);
+	});
+
+	it('keeps playing when someone is still in the voice channel', async () => {
+		await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1]});
+		await h.service.pauseIfEmpty(GUILD, CHANNEL);
+		expect((await h.service.getState(BOB, CHANNEL)).status).toBe('playing');
 	});
 
 	it('does not broadcast or bump the revision for a no-op command', async () => {

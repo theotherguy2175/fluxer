@@ -358,6 +358,21 @@ export const GUILD_MUSIC_SETTINGS_COLUMNS = [
 	'version',
 ] as const satisfies ReadonlyArray<keyof GuildMusicSettingsRow>;
 
+export interface UserGuildMusicSourcesRow {
+	user_id: UserID;
+	guild_id: GuildID;
+	// JSON array of source keys the user has ticked in this community's music menu
+	source_keys: string;
+	version: number;
+}
+
+export const USER_GUILD_MUSIC_SOURCES_COLUMNS = [
+	'user_id',
+	'guild_id',
+	'source_keys',
+	'version',
+] as const satisfies ReadonlyArray<keyof UserGuildMusicSourcesRow>;
+
 export interface GuildSoundboardSettingsRow {
 	guild_id: GuildID;
 	max_duration_ms: number;

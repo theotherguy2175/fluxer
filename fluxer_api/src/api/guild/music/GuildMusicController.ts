@@ -10,6 +10,8 @@ import {
 	GuildMusicPlaylistUpdateRequest,
 	GuildMusicSettingsResponse,
 	GuildMusicSettingsUpdateRequest,
+	GuildMusicSourcePreferencesRequest,
+	GuildMusicSourcePreferencesResponse,
 	GuildMusicTrackResponse,
 	GuildMusicTrackUpdateRequest,
 	GuildMusicTrackUploadRequest,
@@ -251,6 +253,52 @@ export function GuildMusicController(app: HonoApp) {
 				.get('guildMusicService')
 				.deletePlaylist(userId, createGuildID(guild_id), createMusicPlaylistID(playlist_id));
 			return ctx.body(null, 204);
+		},
+	);
+	app.get(
+		'/guilds/:guild_id/music-sources',
+		RateLimitMiddleware(RateLimitConfigs.GUILD_MUSIC_LIST),
+		LoginRequired,
+		Validator('param', GuildIdParam),
+		OpenAPI({
+			operationId: 'get_guild_music_sources',
+			summary: 'Get your selected music sources',
+			description:
+				"Returns the music sources the caller has ticked in this community's music menu, or null when none were saved.",
+			responseSchema: GuildMusicSourcePreferencesResponse,
+			statusCode: 200,
+			security: ['botToken', 'bearerToken', 'sessionToken'],
+			tags: ['Guilds'],
+		}),
+		async (ctx) => {
+			const guildId = createGuildID(ctx.req.valid('param').guild_id);
+			const keys = await ctx.get('guildMusicService').getSourcePreferences(ctx.get('user').id, guildId);
+			return ctx.json({source_keys: keys}, 200);
+		},
+	);
+	app.put(
+		'/guilds/:guild_id/music-sources',
+		RateLimitMiddleware(RateLimitConfigs.GUILD_MUSIC_MUTATE),
+		LoginRequired,
+		Validator('param', GuildIdParam),
+		Validator('json', GuildMusicSourcePreferencesRequest),
+		OpenAPI({
+			operationId: 'set_guild_music_sources',
+			summary: 'Save your selected music sources',
+			description:
+				"Saves which music sources the caller has ticked in this community's music menu, so the selection follows them across devices.",
+			requestSchema: GuildMusicSourcePreferencesRequest,
+			responseSchema: GuildMusicSourcePreferencesResponse,
+			statusCode: 200,
+			security: ['botToken', 'bearerToken', 'sessionToken'],
+			tags: ['Guilds'],
+		}),
+		async (ctx) => {
+			const guildId = createGuildID(ctx.req.valid('param').guild_id);
+			const keys = await ctx
+				.get('guildMusicService')
+				.setSourcePreferences(ctx.get('user').id, guildId, ctx.req.valid('json').source_keys);
+			return ctx.json({source_keys: keys}, 200);
 		},
 	);
 	app.get(
