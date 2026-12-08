@@ -445,7 +445,7 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 	);
 	const selectedKeys = MusicSession.selectedSources(guildId).filter((key) => knownKeys.has(key));
 
-	const playSelected = (shuffle: boolean) => {
+	const playSelected = (shuffle?: boolean) => {
 		const sources = selectedKeys.flatMap((key) => {
 			const ref = sourceRefFromKey(key);
 			return ref ? [ref] : [];
@@ -855,7 +855,7 @@ export const MusicMenu = observer(function MusicMenu({guildId, channelId}: Music
 								type="button"
 								className={styles.playButton}
 								disabled={busy || !canControl || selectedKeys.length === 0}
-								onClick={() => playSelected(false)}
+								onClick={() => playSelected()}
 								data-flx="voice.music-menu.play-selected"
 							>
 								<PlayIcon size={16} weight="fill" data-flx="voice.music-menu.play-selected-icon" />

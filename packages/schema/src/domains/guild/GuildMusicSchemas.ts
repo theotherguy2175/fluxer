@@ -238,9 +238,11 @@ export const GuildMusicSettingsResponse = z.object({
 	navidrome_url: z.string().nullable().describe('The Navidrome server this community connected, if any'),
 	navidrome_username: z.string().nullable(),
 	navidrome_password_set: z.boolean().describe('Whether a password is stored. The password itself is never returned.'),
+	default_shuffle: z.boolean().describe('Whether a plain Play starts shuffled in this community'),
 });
 
 export const GuildMusicSettingsUpdateRequest = z.object({
+	default_shuffle: z.boolean().optional(),
 	navidrome_enabled: z.boolean().optional(),
 	navidrome_add_permission: z.enum(MUSIC_NAVIDROME_ADD_PERMISSIONS).optional(),
 	navidrome_url: z
@@ -272,6 +274,20 @@ export type NavidromeTestRequest = z.infer<typeof NavidromeTestRequest>;
 export type NavidromeTestResponse = z.infer<typeof NavidromeTestResponse>;
 export type GuildMusicSettingsResponse = z.infer<typeof GuildMusicSettingsResponse>;
 export type GuildMusicSettingsUpdateRequest = z.infer<typeof GuildMusicSettingsUpdateRequest>;
+
+export const UserMusicPreferencesRequest = z.object({
+	volume_percent: z.number().int().min(0).max(100).optional(),
+	muted: z.boolean().optional(),
+});
+
+export type UserMusicPreferencesRequest = z.infer<typeof UserMusicPreferencesRequest>;
+
+export const UserMusicPreferencesResponse = z.object({
+	volume_percent: z.number().int().nullable().describe('Null when the caller never saved a volume'),
+	muted: z.boolean().nullable(),
+});
+
+export type UserMusicPreferencesResponse = z.infer<typeof UserMusicPreferencesResponse>;
 
 export const MUSIC_SOURCE_KEY_PATTERN =
 	/^(library|navidrome_library|playlist:\d{1,32}|navidrome_playlist:[A-Za-z0-9_-]{1,64})$/;

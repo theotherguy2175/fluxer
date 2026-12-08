@@ -18,6 +18,8 @@ vi.mock('@app/features/voice/state/VoiceSettings', () => ({
 vi.mock('@app/features/expressions/commands/GuildMusicCommands', () => ({
 	getState: vi.fn(() => Promise.resolve(null)),
 	next: vi.fn(() => Promise.resolve(null)),
+	getMusicPreferences: vi.fn(() => Promise.resolve(null)),
+	saveMusicPreferences: vi.fn(() => Promise.resolve()),
 }));
 
 class FakeAudio {

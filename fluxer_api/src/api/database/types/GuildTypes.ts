@@ -345,6 +345,8 @@ export interface GuildMusicSettingsRow {
 	navidrome_username: Nullish<string>;
 	// AES-256-GCM blob; see NavidromeCredentials.ts. Never sent to clients.
 	navidrome_password: Nullish<string>;
+	// Whether a plain Play starts shuffled in this community
+	default_shuffle: Nullish<boolean>;
 	version: number;
 }
 
@@ -355,8 +357,23 @@ export const GUILD_MUSIC_SETTINGS_COLUMNS = [
 	'navidrome_url',
 	'navidrome_username',
 	'navidrome_password',
+	'default_shuffle',
 	'version',
 ] as const satisfies ReadonlyArray<keyof GuildMusicSettingsRow>;
+
+export interface UserMusicPreferencesRow {
+	user_id: UserID;
+	volume_percent: Nullish<number>;
+	muted: Nullish<boolean>;
+	version: number;
+}
+
+export const USER_MUSIC_PREFERENCES_COLUMNS = [
+	'user_id',
+	'volume_percent',
+	'muted',
+	'version',
+] as const satisfies ReadonlyArray<keyof UserMusicPreferencesRow>;
 
 export interface UserGuildMusicSourcesRow {
 	user_id: UserID;

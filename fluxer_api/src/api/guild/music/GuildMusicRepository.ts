@@ -8,9 +8,16 @@ import type {
 	GuildMusicSettingsRow,
 	GuildMusicTrackRow,
 	UserGuildMusicSourcesRow,
+	UserMusicPreferencesRow,
 } from '../../database/types/GuildTypes';
 import {GuildMusicTrack} from '../../models/GuildMusicTrack';
-import {GuildMusicPlaylists, GuildMusicSettings, GuildMusicTracks, UserGuildMusicSources} from '../../Tables';
+import {
+	GuildMusicPlaylists,
+	GuildMusicSettings,
+	GuildMusicTracks,
+	UserGuildMusicSources,
+	UserMusicPreferences,
+} from '../../Tables';
 
 const LIST_TRACKS_CQL = GuildMusicTracks.selectCql({
 	where: GuildMusicTracks.where.eq('guild_id'),
@@ -34,6 +41,11 @@ const FETCH_SETTINGS_CQL = GuildMusicSettings.selectCql({
 
 const FETCH_USER_SOURCES_CQL = UserGuildMusicSources.selectCql({
 	where: [UserGuildMusicSources.where.eq('user_id'), UserGuildMusicSources.where.eq('guild_id')],
+	limit: 1,
+});
+
+const FETCH_USER_PREFERENCES_CQL = UserMusicPreferences.selectCql({
+	where: UserMusicPreferences.where.eq('user_id'),
 	limit: 1,
 });
 
@@ -141,6 +153,14 @@ export class GuildMusicRepository {
 		} catch {
 			return [];
 		}
+	}
+
+	async getUserPreferences(userId: UserID): Promise<UserMusicPreferencesRow | null> {
+		return fetchOne<UserMusicPreferencesRow>(FETCH_USER_PREFERENCES_CQL, {user_id: userId});
+	}
+
+	async setUserPreferences(row: UserMusicPreferencesRow): Promise<void> {
+		await upsertOne(UserMusicPreferences.upsertAll(row));
 	}
 
 	async setUserSources(userId: UserID, guildId: GuildID, keys: ReadonlyArray<string>): Promise<void> {

@@ -77,7 +77,22 @@ describe('Guild music settings and the per-community Navidrome connection', () =
 			navidrome_url: null,
 			navidrome_username: null,
 			navidrome_password_set: false,
+			default_shuffle: false,
 		});
+	});
+
+	it('stores the shuffle default and keeps it when other settings change', async () => {
+		const {owner, guild} = await setupTestGuildWithMembers(harness, 0);
+		const on = await createBuilder<{default_shuffle: boolean}>(harness, owner.token)
+			.patch(`/guilds/${guild.id}/music-settings`)
+			.body({default_shuffle: true})
+			.execute();
+		expect(on.default_shuffle).toBe(true);
+		const after = await createBuilder<{default_shuffle: boolean}>(harness, owner.token)
+			.patch(`/guilds/${guild.id}/music-settings`)
+			.body({navidrome_add_permission: 'create_expressions'})
+			.execute();
+		expect(after.default_shuffle).toBe(true);
 	});
 
 	it('reports Navidrome as disabled to members until the community connects and enables it', async () => {

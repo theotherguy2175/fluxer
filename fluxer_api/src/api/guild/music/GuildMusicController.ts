@@ -17,6 +17,8 @@ import {
 	GuildMusicTrackUploadRequest,
 	NavidromeTestRequest,
 	NavidromeTestResponse,
+	UserMusicPreferencesRequest,
+	UserMusicPreferencesResponse,
 } from '@fluxer/schema/src/domains/guild/GuildMusicSchemas';
 import {createGuildID, createMusicPlaylistID, createMusicTrackID} from '../../BrandedTypes';
 import {LoginRequired} from '../../middleware/AuthMiddleware';
@@ -256,6 +258,44 @@ export function GuildMusicController(app: HonoApp) {
 		},
 	);
 	app.get(
+		'/users/@me/music-preferences',
+		RateLimitMiddleware(RateLimitConfigs.GUILD_MUSIC_LIST),
+		LoginRequired,
+		OpenAPI({
+			operationId: 'get_user_music_preferences',
+			summary: 'Get your music volume',
+			description: 'Returns the music volume and mute choice the caller saved, or nulls when none were saved.',
+			responseSchema: UserMusicPreferencesResponse,
+			statusCode: 200,
+			security: ['botToken', 'bearerToken', 'sessionToken'],
+			tags: ['Users'],
+		}),
+		async (ctx) => ctx.json(await ctx.get('guildMusicService').getUserPreferences(ctx.get('user').id), 200),
+	);
+	app.put(
+		'/users/@me/music-preferences',
+		RateLimitMiddleware(RateLimitConfigs.GUILD_MUSIC_MUTATE),
+		LoginRequired,
+		Validator('json', UserMusicPreferencesRequest),
+		OpenAPI({
+			operationId: 'set_user_music_preferences',
+			summary: 'Save your music volume',
+			description: 'Saves the music volume and mute choice so they follow the caller across devices.',
+			requestSchema: UserMusicPreferencesRequest,
+			responseSchema: UserMusicPreferencesResponse,
+			statusCode: 200,
+			security: ['botToken', 'bearerToken', 'sessionToken'],
+			tags: ['Users'],
+		}),
+		async (ctx) => {
+			const body = ctx.req.valid('json');
+			const saved = await ctx
+				.get('guildMusicService')
+				.setUserPreferences(ctx.get('user').id, {volumePercent: body.volume_percent, muted: body.muted});
+			return ctx.json(saved, 200);
+		},
+	);
+	app.get(
 		'/guilds/:guild_id/music-sources',
 		RateLimitMiddleware(RateLimitConfigs.GUILD_MUSIC_LIST),
 		LoginRequired,
@@ -347,6 +387,7 @@ export function GuildMusicController(app: HonoApp) {
 				navidromeUrl: body.navidrome_url,
 				navidromeUsername: body.navidrome_username,
 				navidromePassword: body.navidrome_password,
+				defaultShuffle: body.default_shuffle,
 			});
 			return ctx.json(result, 200);
 		},

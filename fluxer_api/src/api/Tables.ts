@@ -163,7 +163,6 @@ import {
 	GUILD_MEMBERSHIP_METADATA_COLUMNS,
 	GUILD_MUSIC_PLAYLIST_COLUMNS,
 	GUILD_MUSIC_SETTINGS_COLUMNS,
-	USER_GUILD_MUSIC_SOURCES_COLUMNS,
 	GUILD_MUSIC_TRACK_COLUMNS,
 	GUILD_ROLE_COLUMNS,
 	GUILD_SOUNDBOARD_SETTINGS_COLUMNS,
@@ -180,13 +179,16 @@ import {
 	type GuildMembershipMetadataRow,
 	type GuildMusicPlaylistRow,
 	type GuildMusicSettingsRow,
-	type UserGuildMusicSourcesRow,
 	type GuildMusicTrackRow,
 	type GuildRoleRow,
 	type GuildRow,
 	type GuildSoundboardSettingsRow,
 	type GuildSoundboardSoundRow,
 	type GuildStickerRow,
+	USER_GUILD_MUSIC_SOURCES_COLUMNS,
+	USER_MUSIC_PREFERENCES_COLUMNS,
+	type UserGuildMusicSourcesRow,
+	type UserMusicPreferencesRow,
 } from '@app/api/database/types/GuildTypes';
 import {GUILD_VISIT_COLUMNS, type GuildVisitRow} from '@app/api/database/types/GuildVisitTypes';
 import {
@@ -637,6 +639,11 @@ export const UserGuildMusicSources = defineTable<UserGuildMusicSourcesRow, 'user
 	name: 'user_guild_music_sources',
 	columns: USER_GUILD_MUSIC_SOURCES_COLUMNS,
 	primaryKey: ['user_id', 'guild_id'],
+});
+export const UserMusicPreferences = defineTable<UserMusicPreferencesRow, 'user_id'>({
+	name: 'user_music_preferences',
+	columns: USER_MUSIC_PREFERENCES_COLUMNS,
+	primaryKey: ['user_id'],
 });
 export const GuildPollSettings = defineTable<GuildPollSettingsRow, 'guild_id'>({
 	name: 'guild_poll_settings',

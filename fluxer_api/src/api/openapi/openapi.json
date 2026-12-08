@@ -26076,6 +26076,114 @@
 				]
 			}
 		},
+		"/users/@me/music-preferences": {
+			"get": {
+				"operationId": "get_user_music_preferences",
+				"summary": "Get your music volume",
+				"tags": ["Users"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/UserMusicPreferencesResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Returns the music volume and mute choice the caller saved, or nulls when none were saved.",
+				"security": [{"botToken": []}, {"sessionToken": []}]
+			},
+			"put": {
+				"operationId": "set_user_music_preferences",
+				"summary": "Save your music volume",
+				"tags": ["Users"],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/UserMusicPreferencesResponse"}}}
+					},
+					"400": {
+						"description": "Bad Request - The request was malformed or contained invalid data",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"401": {
+						"description": "Unauthorized - Authentication is required or the token is invalid",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"403": {
+						"description": "Forbidden - You do not have permission to perform this action",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					},
+					"429": {
+						"description": "Too Many Requests - You are being rate limited",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThrottledError"}}},
+						"headers": {
+							"Retry-After": {
+								"description": "Number of seconds to wait before retrying (only on 429)",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Limit": {
+								"description": "The number of requests that can be made in the current window",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Remaining": {
+								"description": "The number of remaining requests that can be made",
+								"schema": {"type": "integer"}
+							},
+							"X-RateLimit-Reset": {
+								"description": "Unix timestamp when the rate limit resets",
+								"schema": {"type": "integer"}
+							}
+						}
+					},
+					"500": {
+						"description": "Internal Server Error - An unexpected error occurred",
+						"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+					}
+				},
+				"description": "Saves the music volume and mute choice so they follow the caller across devices.",
+				"security": [{"botToken": []}, {"sessionToken": []}],
+				"requestBody": {
+					"required": false,
+					"content": {"application/json": {"schema": {"$ref": "#/components/schemas/UserMusicPreferencesRequest"}}}
+				}
+			}
+		},
 		"/users/@me/notes": {
 			"get": {
 				"operationId": "list_current_user_notes",
@@ -33231,6 +33339,25 @@
 				"additionalProperties": {"type": "string"},
 				"description": "A map of user IDs to note text"
 			},
+			"UserMusicPreferencesRequest": {
+				"type": "object",
+				"properties": {
+					"volume_percent": {"type": "integer", "minimum": 0, "maximum": 100},
+					"muted": {"type": "boolean"}
+				}
+			},
+			"UserMusicPreferencesResponse": {
+				"type": "object",
+				"properties": {
+					"volume_percent": {
+						"anyOf": [{"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991}, {"type": "null"}],
+						"description": "Null when the caller never saved a volume"
+					},
+					"muted": {"type": ["boolean", "null"]}
+				},
+				"required": ["volume_percent", "muted"],
+				"additionalProperties": false
+			},
 			"UnregisterMobileDeviceRequest": {
 				"type": "object",
 				"properties": {
@@ -39498,6 +39625,7 @@
 			"GuildMusicSettingsUpdateRequest": {
 				"type": "object",
 				"properties": {
+					"default_shuffle": {"type": "boolean"},
 					"navidrome_enabled": {"type": "boolean"},
 					"navidrome_add_permission": {
 						"type": "string",
@@ -39530,6 +39658,10 @@
 					"navidrome_password_set": {
 						"type": "boolean",
 						"description": "Whether a password is stored. The password itself is never returned."
+					},
+					"default_shuffle": {
+						"type": "boolean",
+						"description": "Whether a plain Play starts shuffled in this community"
 					}
 				},
 				"required": [
@@ -39537,7 +39669,8 @@
 					"navidrome_add_permission",
 					"navidrome_url",
 					"navidrome_username",
-					"navidrome_password_set"
+					"navidrome_password_set",
+					"default_shuffle"
 				],
 				"additionalProperties": false
 			},
