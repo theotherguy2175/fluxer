@@ -115,7 +115,7 @@ import {
 	DotsThreeIcon,
 	EyeSlashIcon,
 	GearIcon,
-	HeadphonesIcon,
+	MegaphoneIcon,
 	MicrophoneIcon,
 	MicrophoneSlashIcon,
 	MonitorArrowUpIcon,
@@ -1138,7 +1138,7 @@ const VoiceControlBarInner = observer(function VoiceControlBarInner() {
 							aria-haspopup="menu"
 							data-flx="voice.voice-control-bar.voice-control-bar-inner.button.soundboard-click"
 						>
-							<MusicNotesIcon
+							<MegaphoneIcon
 								weight="bold"
 								className={styles.icon}
 								data-flx="voice.voice-control-bar.voice-control-bar-inner.icon--soundboard"
@@ -1158,7 +1158,7 @@ const VoiceControlBarInner = observer(function VoiceControlBarInner() {
 							aria-haspopup="menu"
 							data-flx="voice.voice-control-bar.voice-control-bar-inner.button.music-click"
 						>
-							<HeadphonesIcon
+							<MusicNotesIcon
 								weight="bold"
 								className={styles.icon}
 								data-flx="voice.voice-control-bar.voice-control-bar-inner.icon"
