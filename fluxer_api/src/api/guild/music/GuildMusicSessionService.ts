@@ -442,8 +442,8 @@ export class GuildMusicSessionService {
 		if (resolved.length === 0) {
 			throw InputValidationError.fromCode('track_ids', ValidationErrorCodes.SOUNDBOARD_SOUND_NOT_FOUND);
 		}
+		const shuffle = params.shuffle ?? (await this.musicService.getDefaultShuffle(guildId));
 		return this.mutateAsGuild(channelId, guildId, async (session, _guildId, nowMs) => {
-			const shuffle = params.shuffle ?? false;
 			const startIndex = Math.min(Math.max(0, params.startIndex ?? 0), resolved.length - 1);
 			let queue = resolved;
 			let index = startIndex;

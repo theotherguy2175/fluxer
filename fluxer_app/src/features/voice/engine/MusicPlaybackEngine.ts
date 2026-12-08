@@ -57,6 +57,10 @@ class MusicPlaybackEngine {
 	initialize(): void {
 		if (this.initialized) return;
 		this.initialized = true;
+		MusicSession.configurePreferencesRemote({
+			load: GuildMusicCommands.getMusicPreferences,
+			save: GuildMusicCommands.saveMusicPreferences,
+		});
 		reaction(
 			() => [MediaEngine.connected, MediaEngine.channelId] as const,
 			([connected, channelId]) => {
@@ -64,6 +68,7 @@ class MusicPlaybackEngine {
 					this.reset();
 					return;
 				}
+				void MusicSession.syncPreferences();
 				if (channelId !== this.lastChannelId) {
 					this.reset();
 					this.lastChannelId = channelId;

@@ -295,6 +295,7 @@ export class GuildMusicService {
 			url: row?.navidrome_url ?? null,
 			username: row?.navidrome_username ?? null,
 			passwordBlob: row?.navidrome_password ?? null,
+			defaultShuffle: row?.default_shuffle === true,
 		};
 	}
 
@@ -366,6 +367,31 @@ export class GuildMusicService {
 		return (await this.activeNavidromeClient(guildId)) != null;
 	}
 
+	/** Whether a plain Play starts shuffled in this community. */
+	async getDefaultShuffle(guildId: GuildID): Promise<boolean> {
+		return (await this.loadNavidromeSettings(guildId)).defaultShuffle;
+	}
+
+	/** The caller's own music volume and mute choice, or nulls when they never saved one. */
+	async getUserPreferences(userId: UserID): Promise<{volume_percent: number | null; muted: boolean | null}> {
+		const row = await this.repository.getUserPreferences(userId);
+		return {volume_percent: row?.volume_percent ?? null, muted: row?.muted ?? null};
+	}
+
+	async setUserPreferences(
+		userId: UserID,
+		patch: {volumePercent?: number; muted?: boolean},
+	): Promise<{volume_percent: number | null; muted: boolean | null}> {
+		const row = await this.repository.getUserPreferences(userId);
+		await this.repository.setUserPreferences({
+			user_id: userId,
+			volume_percent: patch.volumePercent ?? row?.volume_percent ?? null,
+			muted: patch.muted ?? row?.muted ?? null,
+			version: 1,
+		});
+		return this.getUserPreferences(userId);
+	}
+
 	/** The caller's own ticked music sources in this community, or null when they never saved any. */
 	async getSourcePreferences(userId: UserID, guildId: GuildID): Promise<Array<string> | null> {
 		await this.gatewayService.getGuildData({guildId, userId});
@@ -391,6 +417,7 @@ export class GuildMusicService {
 			navidrome_url: settings.url,
 			navidrome_username: settings.username,
 			navidrome_password_set: settings.passwordBlob != null,
+			default_shuffle: settings.defaultShuffle,
 		};
 	}
 
@@ -402,6 +429,7 @@ export class GuildMusicService {
 		navidromeUrl?: string | null;
 		navidromeUsername?: string | null;
 		navidromePassword?: string | null;
+		defaultShuffle?: boolean;
 	}) {
 		const {userId, guildId} = params;
 		this.assertEnabled();
@@ -450,6 +478,7 @@ export class GuildMusicService {
 			navidrome_url: url,
 			navidrome_username: username,
 			navidrome_password: passwordBlob,
+			default_shuffle: params.defaultShuffle ?? current.defaultShuffle,
 			version: current.version + 1,
 		};
 		await this.repository.upsertSettings(next);

@@ -58,6 +58,7 @@ function createHarness(voiceUserIds: Array<string> = ['1', '2']) {
 	const musicService = {
 		assertEnabled: vi.fn(),
 		isEnabled: vi.fn(() => true),
+		getDefaultShuffle: vi.fn(async () => false),
 		getTrackEntry: vi.fn(async (_guildId: bigint, trackId: bigint) => {
 			const durationMs = DURATIONS.get(trackId);
 			if (durationMs == null) return null;
@@ -182,6 +183,14 @@ describe('GuildMusicSessionService', () => {
 		const state = await h.service.getState(BOB, CHANNEL);
 		expect(state.status).toBe('paused');
 		expect(state.position_ms).toBe(10_000);
+	});
+
+	it('starts shuffled on a plain play when the community default is shuffle, unless told otherwise', async () => {
+		h.musicService.getDefaultShuffle.mockResolvedValue(true);
+		const fromDefault = await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2]});
+		expect(fromDefault.shuffle).toBe(true);
+		const explicit = await h.service.play({userId: ALICE, channelId: CHANNEL, trackIds: [T1, T2], shuffle: false});
+		expect(explicit.shuffle).toBe(false);
 	});
 
 	it('keeps playing when someone is still in the voice channel', async () => {

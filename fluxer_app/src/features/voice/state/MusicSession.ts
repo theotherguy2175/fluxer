@@ -79,7 +79,18 @@ interface SourcesRemote {
 	save(guildId: string, keys: ReadonlyArray<string>): Promise<void>;
 }
 
+interface PreferencesRemote {
+	load(): Promise<{volume_percent: number | null; muted: boolean | null} | null>;
+	save(prefs: {volume_percent?: number; muted?: boolean}): Promise<void>;
+}
+
+const PREFERENCES_SAVE_DELAY_MS = 600;
+
 class MusicSession {
+	private preferencesRemote: PreferencesRemote | null = null;
+	private preferencesSynced = false;
+	private preferencesSaveTimer: ReturnType<typeof setTimeout> | null = null;
+	private pendingPreferences: {volume_percent?: number; muted?: boolean} = {};
 	private sourcesRemote: SourcesRemote | null = null;
 	private syncedGuilds = new Set<string>();
 	state: MusicStateResponse | null = null;
@@ -102,14 +113,59 @@ class MusicSession {
 		this.state = state;
 	}
 
-	setVolume(percent: number): void {
+	/** Where the volume and mute choice are kept besides this browser, so they follow the user across devices. */
+	configurePreferencesRemote(remote: PreferencesRemote): void {
+		this.preferencesRemote = remote;
+	}
+
+	/**
+	 * Adopts the volume saved on the account. An account with none yet is seeded from this browser's choice, so
+	 * what the user already set is kept. Runs once per page load.
+	 */
+	async syncPreferences(): Promise<void> {
+		const remote = this.preferencesRemote;
+		if (!remote || this.preferencesSynced) return;
+		this.preferencesSynced = true;
+		const saved = await remote.load();
+		if (!saved) return;
+		if (saved.volume_percent != null) this.applyVolume(saved.volume_percent);
+		if (saved.muted != null) this.applyMuted(saved.muted);
+		if (saved.volume_percent == null && saved.muted == null) {
+			const local = readStorage(VOLUME_STORAGE_KEY);
+			if (local != null) this.queuePreferencesSave({volume_percent: this.volumePercent, muted: this.muted});
+		}
+	}
+
+	private queuePreferencesSave(patch: {volume_percent?: number; muted?: boolean}): void {
+		if (!this.preferencesRemote) return;
+		this.pendingPreferences = {...this.pendingPreferences, ...patch};
+		if (this.preferencesSaveTimer != null) clearTimeout(this.preferencesSaveTimer);
+		this.preferencesSaveTimer = setTimeout(() => {
+			this.preferencesSaveTimer = null;
+			const toSave = this.pendingPreferences;
+			this.pendingPreferences = {};
+			void this.preferencesRemote?.save(toSave);
+		}, PREFERENCES_SAVE_DELAY_MS);
+	}
+
+	private applyVolume(percent: number): void {
 		this.volumePercent = clampPercent(percent);
 		writeStorage(VOLUME_STORAGE_KEY, String(this.volumePercent));
 	}
 
-	setMuted(muted: boolean): void {
+	private applyMuted(muted: boolean): void {
 		this.muted = muted;
 		writeStorage(MUTED_STORAGE_KEY, muted ? '1' : '0');
+	}
+
+	setVolume(percent: number): void {
+		this.applyVolume(percent);
+		this.queuePreferencesSave({volume_percent: this.volumePercent});
+	}
+
+	setMuted(muted: boolean): void {
+		this.applyMuted(muted);
+		this.queuePreferencesSave({muted});
 	}
 
 	toggleMuted(): void {

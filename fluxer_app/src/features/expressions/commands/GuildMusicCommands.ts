@@ -22,6 +22,8 @@ import type {
 	SubsonicPlaylistListResponse,
 	SubsonicSearchResponse,
 	SubsonicStatusResponse,
+	UserMusicPreferencesRequest,
+	UserMusicPreferencesResponse,
 } from '@fluxer/schema/src/domains/guild/GuildMusicSchemas';
 
 const logger = new Logger('GuildMusic');
@@ -121,6 +123,24 @@ export async function saveSourcePreferences(guildId: string, sourceKeys: Readonl
 		await http.put(Endpoints.GUILD_MUSIC_SOURCES(guildId), {body});
 	} catch (error) {
 		logger.debug(`Could not save music sources for guild ${guildId}:`, error);
+	}
+}
+
+export async function getMusicPreferences(): Promise<UserMusicPreferencesResponse | null> {
+	try {
+		const response = await http.get<UserMusicPreferencesResponse>(Endpoints.USER_MUSIC_PREFERENCES);
+		return response.body;
+	} catch (error) {
+		logger.debug('Could not load saved music volume:', error);
+		return null;
+	}
+}
+
+export async function saveMusicPreferences(body: UserMusicPreferencesRequest): Promise<void> {
+	try {
+		await http.put(Endpoints.USER_MUSIC_PREFERENCES, {body});
+	} catch (error) {
+		logger.debug('Could not save music volume:', error);
 	}
 }
 

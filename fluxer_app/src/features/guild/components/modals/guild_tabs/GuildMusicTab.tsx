@@ -110,6 +110,7 @@ const TEST_ERROR_NO_PASSWORD_DESCRIPTOR = msg({
 });
 
 interface Draft {
+	defaultShuffle: boolean;
 	enabled: boolean;
 	addPermission: MusicNavidromeAddPermission;
 	url: string;
@@ -119,6 +120,7 @@ interface Draft {
 
 function draftFrom(settings: GuildMusicSettingsResponse): Draft {
 	return {
+		defaultShuffle: settings.default_shuffle,
 		enabled: settings.navidrome_enabled,
 		addPermission: settings.navidrome_add_permission,
 		url: settings.navidrome_url ?? '',
@@ -217,6 +219,7 @@ const GuildMusicTab: React.FC<{guildId: string}> = observer(function GuildMusicT
 		usernameChanged ||
 		draft.password !== '' ||
 		draft.enabled !== settings.navidrome_enabled ||
+		draft.defaultShuffle !== settings.default_shuffle ||
 		draft.addPermission !== settings.navidrome_add_permission;
 	const readOnly = !canManageGuild;
 	const canTest = draft.url.trim() !== '' && draft.username.trim() !== '' && !readOnly;
@@ -230,6 +233,7 @@ const GuildMusicTab: React.FC<{guildId: string}> = observer(function GuildMusicT
 			const patch: Parameters<typeof GuildMusicCommands.updateSettings>[1] = {
 				navidrome_enabled: willBeConnected ? draft.enabled : false,
 				navidrome_add_permission: draft.addPermission,
+				default_shuffle: draft.defaultShuffle,
 			};
 			if (urlChanged) patch.navidrome_url = draft.url.trim() === '' ? null : draft.url.trim();
 			if (usernameChanged) patch.navidrome_username = draft.username.trim() || null;
@@ -370,6 +374,18 @@ const GuildMusicTab: React.FC<{guildId: string}> = observer(function GuildMusicT
 						</Trans>
 					}
 					data-flx="guild.guild-tabs.guild-music-tab.enabled-switch"
+				/>
+				<Switch
+					value={draft.defaultShuffle}
+					onChange={(value) => update({defaultShuffle: value})}
+					disabled={readOnly}
+					label={<Trans>Shuffle by default</Trans>}
+					description={
+						<Trans>
+							Pressing Play in the music menu starts the queue shuffled. The Shuffle button always shuffles.
+						</Trans>
+					}
+					data-flx="guild.guild-tabs.guild-music-tab.default-shuffle-switch"
 				/>
 				<Combobox<MusicNavidromeAddPermission>
 					label={i18n._(WHO_CAN_ADD_DESCRIPTOR)}
